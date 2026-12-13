@@ -34,6 +34,7 @@ import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import org.triplea.lobby.common.GameDescription;
 import org.triplea.swing.JLabelBuilder;
 import org.triplea.swing.MouseListenerBuilder;
 import org.triplea.swing.SwingAction;
@@ -203,7 +204,18 @@ class LobbyGamePanel extends JPanel {
     if (gameList.getSelectedIndex() == -1) {
       return;
     }
-    GameProcess.joinGame(gameTableModel.get(selectedRow()), loginResult.getUsername());
+    final var description = gameTableModel.get(selectedRow());
+    if (description.getStatus() == GameDescription.GameStatus.LAUNCHING) {
+      // GameProcess.joinGame silently no-ops on a launching game; tell the user why so they
+      // don't re-click into a dead action believing the click missed.
+      JOptionPane.showMessageDialog(
+          JOptionPane.getFrameForComponent(this),
+          "This game is still starting up. Try joining again in a moment.",
+          "Game Starting",
+          JOptionPane.INFORMATION_MESSAGE);
+      return;
+    }
+    GameProcess.joinGame(description, loginResult.getUsername());
   }
 
   /** Hosts a game, in a game window of its own; the lobby stays open. */
@@ -234,15 +246,15 @@ class LobbyGamePanel extends JPanel {
     final int result =
         JOptionPane.showConfirmDialog(
             null,
-            "Are you sure you want to disconnect the selected game?",
+            "Remove the selected game's listing? The game keeps running, and its host re-lists it"
+                + " within seconds if still online.",
             "Remove Game From Lobby",
             JOptionPane.OK_CANCEL_OPTION);
     if (result != JOptionPane.OK_OPTION) {
       return;
     }
     gameListingModel.bootGame(gameId);
-    JOptionPane.showMessageDialog(
-        null, "The game you selected has been disconnected from the lobby.");
+    JOptionPane.showMessageDialog(null, "The selected game's listing has been removed.");
   }
 
   private void shutdownGame() {
@@ -254,14 +266,14 @@ class LobbyGamePanel extends JPanel {
     final int result =
         JOptionPane.showConfirmDialog(
             null,
-            "Are you sure you want to shutdown the selected game?",
-            "Send Shutdown Signal?",
+            "Shut down the selected game? It will close for all players in it.",
+            "Shut Down Game",
             JOptionPane.OK_CANCEL_OPTION);
     if (result != JOptionPane.OK_OPTION) {
       return;
     }
     gameListingModel.sendShutdownRequest(gameId);
-    JOptionPane.showMessageDialog(parent, "The game you selected was sent a shutdown signal");
+    JOptionPane.showMessageDialog(parent, "The selected game will shut down shortly.");
   }
 
   /** A game waiting for players: its status is "Available" or "Waiting For Players". */

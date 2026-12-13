@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -168,6 +169,30 @@ class DownloadFileTest {
           }
           throw new IOException("server unreachable");
         });
+  }
+
+  @Test
+  void flattenSingleSubfolder(@TempDir final Path installedMap) throws IOException {
+    final Path subfolder = installedMap.resolve("map-master");
+    Files.createDirectories(subfolder);
+    Files.writeString(subfolder.resolve("map.yml"), "map: test");
+
+    assertThat(DownloadFile.moveUpSubfolderFilesHasErrors(installedMap)).isFalse();
+
+    assertThat(installedMap.resolve("map.yml")).exists();
+    assertThat(subfolder).doesNotExist();
+  }
+
+  @Test
+  void flattenDuplicateNestedFolder(@TempDir final Path installedMap) throws IOException {
+    final Path nestedFolder = installedMap.resolve("map-master").resolve("map-master");
+    Files.createDirectories(nestedFolder);
+    Files.writeString(nestedFolder.resolve("map.yml"), "map: test");
+
+    assertThat(DownloadFile.moveUpSubfolderFilesHasErrors(installedMap)).isFalse();
+
+    assertThat(installedMap.resolve("map.yml")).exists();
+    assertThat(installedMap.resolve("map-master")).doesNotExist();
   }
 
   @Test

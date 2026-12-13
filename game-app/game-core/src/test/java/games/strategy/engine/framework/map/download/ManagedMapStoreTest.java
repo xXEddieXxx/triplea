@@ -100,4 +100,15 @@ final class ManagedMapStoreTest {
         .downloadSizeInBytes(100L)
         .build();
   }
+
+  @DisplayName("A disposed store no longer listens to the downloads")
+  @Test
+  void disposedStoreNoLongerListensToDownloadCoordinator() {
+    final ManagedMapStore store = new ManagedMapStore();
+    assertThat(DownloadCoordinator.instance.hasDownloadListener(store)).isTrue();
+
+    store.dispose();
+
+    assertThat(DownloadCoordinator.instance.hasDownloadListener(store)).isFalse();
+  }
 }

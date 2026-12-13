@@ -313,6 +313,17 @@ Color blind friendly uses orange/blue instead of red/green.""") {
     }
   },
 
+  UI_SCALE_PERCENT_BINDING(
+      "UI Font & Size Scale (%)",
+      SettingGroup.LOOK,
+      "Scales the whole UI - fonts and component sizes - by this percentage. "
+          + "100 is the default size; increase it for larger, more readable text.") {
+    @Override
+    public SelectionComponent<JComponent> newSelectionComponent() {
+      return intValueRange(ClientSetting.uiScalePercent, 75, 250);
+    }
+  },
+
   MAP_EDGE_SCROLL_SPEED_BINDING(
       "Scrolling at the map edge",
       SettingGroup.ZOOM_AND_SCROLLING,

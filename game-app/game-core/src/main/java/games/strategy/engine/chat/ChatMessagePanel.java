@@ -65,7 +65,7 @@ public class ChatMessagePanel extends JPanel implements ChatMessageListener {
   private final SimpleAttributeSet normal = new SimpleAttributeSet();
   private final Action setStatusAction =
       SwingAction.of(
-          "Status...",
+          "Set Status Message...",
           e -> {
             final String status =
                 JOptionPane.showInputDialog(
@@ -186,7 +186,6 @@ public class ChatMessagePanel extends JPanel implements ChatMessageListener {
     nextMessage.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Message, Enter sends");
     // when enter is pressed, send the message
     setStatus = new JButton(setStatusAction);
-    setStatus.setFocusable(false);
     LookAndFeel.setBorderlessButtonStyle(setStatus);
     send = new JButton(SwingAction.of("Send", e -> sendMessage()));
     send.setFocusable(false);

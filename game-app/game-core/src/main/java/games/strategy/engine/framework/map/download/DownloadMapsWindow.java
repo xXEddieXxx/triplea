@@ -457,6 +457,7 @@ public class DownloadMapsWindow extends JFrame {
   @Override
   public void dispose() {
     DownloadCoordinator.instance.removeDownloadListener(rowProgress);
+    getMapStore().dispose();
     super.dispose();
   }
 

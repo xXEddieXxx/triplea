@@ -63,7 +63,10 @@ final class CrossplayPanelTest {
     server.stubFor(get(urlPathMatching("/chat/.*")).willReturn(okJson("[]")));
     server.stubFor(get(urlEqualTo("/blocks")).willReturn(okJson("[]")));
     SwingUtilities.invokeAndWait(
-        () -> panel = new CrossplayPanel(URI.create(server.baseUrl()), () -> {}, Map::of, memory));
+        () ->
+            panel =
+                new CrossplayPanel(
+                    URI.create(server.baseUrl()), () -> {}, Map::of, memory, save -> {}));
   }
 
   @AfterEach
@@ -222,7 +225,8 @@ final class CrossplayPanelTest {
     SwingUtilities.invokeAndWait(
         () -> {
           panel.cancel();
-          panel = new CrossplayPanel(URI.create(server.baseUrl()), () -> {}, Map::of, kept);
+          panel =
+              new CrossplayPanel(URI.create(server.baseUrl()), () -> {}, Map::of, kept, save -> {});
         });
 
     whenAliceLogsIn();
@@ -255,7 +259,11 @@ final class CrossplayPanelTest {
           panel.cancel();
           panel =
               new CrossplayPanel(
-                  URI.create(server.baseUrl()), () -> {}, Map::of, TestMemory.newSignedIn("k"));
+                  URI.create(server.baseUrl()),
+                  () -> {},
+                  Map::of,
+                  TestMemory.newSignedIn("k"),
+                  save -> {});
         });
 
     await()
@@ -284,7 +292,9 @@ final class CrossplayPanelTest {
     SwingUtilities.invokeAndWait(
         () -> {
           panel.cancel();
-          panel = new CrossplayPanel(URI.create(server.baseUrl()), () -> {}, Map::of, signedIn);
+          panel =
+              new CrossplayPanel(
+                  URI.create(server.baseUrl()), () -> {}, Map::of, signedIn, save -> {});
         });
 
     await()

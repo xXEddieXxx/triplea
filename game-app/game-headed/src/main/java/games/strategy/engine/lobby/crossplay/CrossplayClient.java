@@ -3,6 +3,7 @@ package games.strategy.engine.lobby.crossplay;
 import feign.Headers;
 import feign.Param;
 import feign.RequestLine;
+import feign.Response;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -229,6 +230,14 @@ interface CrossplayClient {
       @Param("id") String id,
       @Param("nation") String nation,
       SeatUpdate seat);
+
+  /**
+   * The latest save of a game the player has a seat in, as TripleA writes saves (gzip): the bytes
+   * of the answer, which Feign does not decode. Its status is the caller's to check.
+   */
+  @RequestLine("GET /games/{id}/save")
+  @Headers(AUTHORIZATION)
+  Response save(@Param("token") String accessToken, @Param("id") String id);
 
   /** Gives up a running game; the AI keeps the player's seats. Answers the game as it is then. */
   @RequestLine("POST /games/{id}/resign")

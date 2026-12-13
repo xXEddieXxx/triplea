@@ -28,6 +28,7 @@ import java.awt.Insets;
 import java.awt.KeyboardFocusManager;
 import java.awt.event.KeyEvent;
 import java.io.Serial;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -39,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -164,6 +166,7 @@ final class CrossplayBrowser extends JPanel {
    * @param refresh Reads the lists again, soon; they come back through {@link #show}.
    * @param signedOut Runs on the event thread when the sign-in ends by the player's own doing: Log
    *     out, or the account was deleted.
+   * @param viewSave Opens a save file on the game's board to look at.
    */
   CrossplayBrowser(
       final CrossplaySession session,
@@ -171,7 +174,8 @@ final class CrossplayBrowser extends JPanel {
       final Supplier<Map<String, String>> mapPictures,
       final CrossplayMemory memory,
       final Runnable refresh,
-      final Runnable signedOut) {
+      final Runnable signedOut,
+      final Consumer<Path> viewSave) {
     super(new BorderLayout());
     this.session = session;
     this.refresh = refresh;
@@ -190,7 +194,8 @@ final class CrossplayBrowser extends JPanel {
             refresh,
             profiles::showProfile,
             this::showTabs,
-            this::pictureUrl);
+            this::pictureUrl,
+            viewSave);
 
     tabs.putClientProperty("JTabbedPane.tabAreaAlignment", "center");
     tabs.putClientProperty("JTabbedPane.minimumTabWidth", 130);

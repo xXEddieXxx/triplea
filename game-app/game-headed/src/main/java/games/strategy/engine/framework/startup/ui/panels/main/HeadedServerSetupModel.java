@@ -273,6 +273,6 @@ public class HeadedServerSetupModel {
    * player signs in there. Leaving it shows the main menu again.
    */
   public void showCrossplay() {
-    setGameTypePanel(new CrossplayPanel(this::showSelectType));
+    setGameTypePanel(new CrossplayPanel(this::showSelectType, this::viewSavedGame));
   }
 }

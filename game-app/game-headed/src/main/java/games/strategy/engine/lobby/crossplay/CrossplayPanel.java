@@ -14,10 +14,12 @@ import java.awt.CardLayout;
 import java.awt.FlowLayout;
 import java.io.Serial;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import javax.swing.Action;
@@ -69,6 +71,7 @@ public final class CrossplayPanel extends SetupPanel {
   private final transient CrossplayClient client;
   private final transient Supplier<Map<String, String>> mapPictures;
   private final transient CrossplayMemory memory;
+  private final transient Consumer<Path> viewSave;
   private final CrossplaySignIn signIn;
   private final CardLayout pages = new CardLayout();
   private final JPanel content = new JPanel(pages);
@@ -92,13 +95,19 @@ public final class CrossplayPanel extends SetupPanel {
 
   /**
    * @param leave Shows the main menu.
+   * @param viewSave Opens a save file on the game's board to look at, eg a game of the server.
    */
-  public CrossplayPanel(final Runnable leave) {
-    this(URI.create(System.getProperty(SERVER_PROPERTY, DEFAULT_SERVER)), leave);
+  public CrossplayPanel(final Runnable leave, final Consumer<Path> viewSave) {
+    this(URI.create(System.getProperty(SERVER_PROPERTY, DEFAULT_SERVER)), leave, viewSave);
   }
 
-  private CrossplayPanel(final URI server, final Runnable leave) {
-    this(server, leave, CardList::installedMapPictures, CrossplayMemory.newClientSettings(server));
+  private CrossplayPanel(final URI server, final Runnable leave, final Consumer<Path> viewSave) {
+    this(
+        server,
+        leave,
+        CardList::installedMapPictures,
+        CrossplayMemory.newClientSettings(server),
+        viewSave);
   }
 
   @VisibleForTesting
@@ -106,11 +115,13 @@ public final class CrossplayPanel extends SetupPanel {
       final URI server,
       final Runnable leave,
       final Supplier<Map<String, String>> mapPictures,
-      final CrossplayMemory memory) {
+      final CrossplayMemory memory,
+      final Consumer<Path> viewSave) {
     this.server = server;
     client = CrossplayClient.newClient(server);
     this.mapPictures = mapPictures;
     this.memory = memory;
+    this.viewSave = viewSave;
     signIn = new CrossplaySignIn(client, this::showOnline, memory::forgetRefreshToken);
     refreshSoon.setRepeats(false);
     // it shows what the server answers: never read as HTML
@@ -189,7 +200,8 @@ public final class CrossplayPanel extends SetupPanel {
     socket = opened;
     opened.addListener(this::received);
     final CrossplayBrowser shown =
-        new CrossplayBrowser(signedIn, opened, mapPictures, memory, this::refresh, this::logOut);
+        new CrossplayBrowser(
+            signedIn, opened, mapPictures, memory, this::refresh, this::logOut, viewSave);
     browser = shown;
     online.add(shown, BorderLayout.CENTER);
     barActions.add(shown.newAccountActions());

@@ -25,11 +25,14 @@ import games.strategy.engine.lobby.crossplay.CrossplayGamePanel.SeatAction;
 import java.awt.Component;
 import java.awt.Container;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -57,6 +60,7 @@ final class CrossplayGamePanelTest {
   private final WireMockServer server = new WireMockServer(0);
   private final AtomicInteger changes = new AtomicInteger();
   private final List<String> profiles = new ArrayList<>();
+  private final AtomicReference<Path> viewed = new AtomicReference<>();
   private CrossplayGamePanel panel;
   private String viewer = "";
   private Game shownGame;
@@ -337,6 +341,46 @@ final class CrossplayGamePanelTest {
             .withRequestBody(equalToJson("{\"nation\":\"Italians\"}")));
   }
 
+  @DisplayName("Open the board fetches the game's latest save and opens it as a file to look at")
+  @Test
+  void openBoard() throws Exception {
+    final byte[] save = {31, -117, 8, 0, 1, 2, 3};
+    server.stubFor(
+        get(urlEqualTo("/games/g1/save")).willReturn(aResponse().withStatus(200).withBody(save)));
+    final Game running = lobbyGame().status("running").build();
+    givenPanelOf("bob", running);
+
+    whenClicked("Open the board");
+
+    await().atMost(Duration.ofSeconds(10)).until(() -> viewed.get() != null);
+    assertThat(Files.readAllBytes(viewed.get()))
+        .as("the save as the server sent it, for TripleA's own loading")
+        .isEqualTo(save);
+  }
+
+  @DisplayName("A save the server refuses says why, and nothing opens")
+  @Test
+  void boardRefused() throws Exception {
+    server.stubFor(
+        get(urlEqualTo("/games/g1/save"))
+            .willReturn(
+                aResponse()
+                    .withStatus(404)
+                    .withBody("{\"error\":\"No such game or no save yet\"}")));
+    givenPanelOf("bob", lobbyGame().status("running").build());
+
+    whenClicked("Open the board");
+
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(noteTexts())
+                    .as("the server's words")
+                    .anyMatch(text -> text.contains("No such game or no save yet")));
+    assertThat(viewed.get()).as("no board without a save").isNull();
+  }
+
   @DisplayName("Only who holds a seat is in the game's chat")
   @Test
   void chatOfSeatHolders() throws Exception {
@@ -418,7 +462,8 @@ final class CrossplayGamePanelTest {
                   changes::incrementAndGet,
                   profiles::add,
                   () -> {},
-                  shown -> "");
+                  shown -> "",
+                  viewed::set);
           panel.show(game);
         });
   }

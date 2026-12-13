@@ -1,6 +1,8 @@
 package games.strategy.engine.lobby.crossplay;
 
 import com.google.common.annotations.VisibleForTesting;
+import feign.FeignException;
+import feign.Response;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.map.download.MapPreviewBox;
 import games.strategy.engine.framework.map.download.MapPreviews;
@@ -34,7 +36,11 @@ import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.geom.RoundRectangle2D;
+import java.io.IOException;
 import java.io.Serial;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -82,6 +88,7 @@ final class CrossplayGamePanel extends JPanel {
   private static final int HERO_HEIGHT = 132;
   private static final int FLAG_SIZE = 36;
   private static final int HOLDER_AVATAR_SIZE = 20;
+  private static final int HTTP_OK = 200;
 
   /** What a player can do with a nation of a game that has not started. */
   enum SeatAction {
@@ -109,6 +116,7 @@ final class CrossplayGamePanel extends JPanel {
   private final transient Consumer<String> showProfile;
   private final transient Runnable closed;
   private final transient Function<Game, String> pictureUrl;
+  private final transient Consumer<Path> viewSave;
   private final transient MapPreviews previews = new MapPreviews(Size.DETAILS);
   private final CrossplayChat chat;
   private final Column body = new Column();
@@ -131,6 +139,7 @@ final class CrossplayGamePanel extends JPanel {
    * @param showProfile Runs with the username of the player whose name was clicked.
    * @param closed Runs when the game is gone, eg the player deleted it.
    * @param pictureUrl The preview of a game's map if it is installed, else empty.
+   * @param viewSave Opens a save file on the game's board to look at, on the event thread.
    */
   CrossplayGamePanel(
       final CrossplaySession session,
@@ -139,7 +148,8 @@ final class CrossplayGamePanel extends JPanel {
       final Runnable changed,
       final Consumer<String> showProfile,
       final Runnable closed,
-      final Function<Game, String> pictureUrl) {
+      final Function<Game, String> pictureUrl,
+      final Consumer<Path> viewSave) {
     super(new BorderLayout());
     this.session = session;
     this.icons = icons;
@@ -148,6 +158,7 @@ final class CrossplayGamePanel extends JPanel {
     this.showProfile = showProfile;
     this.closed = closed;
     this.pictureUrl = pictureUrl;
+    this.viewSave = viewSave;
     problem.setForeground(CrossplayUi.lost());
     problem.setVisible(false);
     final JPanel bottom = new JPanel(new BorderLayout(0, 6));
@@ -229,11 +240,69 @@ final class CrossplayGamePanel extends JPanel {
     if (RUNNING.equals(shown.status())) {
       body.addRow(newNote("Turns are played in the TripleA Mobile app for now."));
     }
+    if (!LOBBY.equals(shown.status()) && CrossplayCards.hasSeat(shown, player)) {
+      final JButton board = new JButton("Open the board");
+      LookAndFeel.setPrimaryButtonStyle(board);
+      board.setToolTipText("The game as it stands now, on TripleA's map: to look at, not to play");
+      board.addActionListener(e -> openBoard(shown));
+      requestButtons.add(board);
+      body.addGap(8);
+      body.addRow(newLine(board));
+    }
     body.addGap(8);
     body.addRow(newSettingsRow(shown));
     if (shown.inviteCode() != null) {
       body.addGap(6);
       body.addRow(newInviteRow(shown.id() + ":" + shown.inviteCode()));
+    }
+  }
+
+  /**
+   * Fetches the latest save of the game and opens it on TripleA's board to look at: the server
+   * plays the game, nothing runs on this computer.
+   */
+  @VisibleForTesting
+  void openBoard(final Game shown) {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    showProblem("");
+    CompletableFuture.supplyAsync(() -> downloadSave(shown.id()))
+        .whenComplete(
+            (file, error) ->
+                SwingUtilities.invokeLater(
+                    () -> {
+                      setBusy(false);
+                      if (error == null) {
+                        viewSave.accept(file);
+                      } else {
+                        showProblem(CrossplaySession.describe(error));
+                      }
+                    }));
+  }
+
+  /** Blocks. The save as a file of its own, which goes when TripleA ends. */
+  private Path downloadSave(final String id) {
+    final byte[] save =
+        session.call(
+            (api, token) -> {
+              try (Response response = api.save(token, id)) {
+                if (response.status() != HTTP_OK) {
+                  // as for any other request, eg an expired token is traded and asked again
+                  throw FeignException.errorStatus("save", response);
+                }
+                return response.body().asInputStream().readAllBytes();
+              } catch (final IOException e) {
+                throw new UncheckedIOException("The save could not be read", e);
+              }
+            });
+    try {
+      final Path file = Files.createTempFile("crossplay-", ".tsvg");
+      file.toFile().deleteOnExit();
+      return Files.write(file, save);
+    } catch (final IOException e) {
+      throw new UncheckedIOException("The save could not be written", e);
     }
   }
 

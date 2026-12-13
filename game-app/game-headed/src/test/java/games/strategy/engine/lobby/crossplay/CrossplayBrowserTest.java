@@ -71,7 +71,8 @@ final class CrossplayBrowserTest {
                     Map::of,
                     memory,
                     refreshes::incrementAndGet,
-                    () -> {}));
+                    () -> {},
+                    save -> {}));
   }
 
   @AfterEach

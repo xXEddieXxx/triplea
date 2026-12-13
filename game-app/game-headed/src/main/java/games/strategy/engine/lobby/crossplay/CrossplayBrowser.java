@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,6 +111,8 @@ final class CrossplayBrowser extends JPanel {
   private final transient Runnable refresh;
   private final transient Runnable signedOut;
   private final transient CrossplayMemory memory;
+  // the open boards by game, on the event thread
+  private final transient Map<String, CrossplayTable> playing = new HashMap<>();
   private final transient CrossplayPlayerIcons icons;
   private final transient CrossplayProfiles profiles;
   private final transient MapPreviews previews = new MapPreviews(Size.ROW);
@@ -195,7 +198,8 @@ final class CrossplayBrowser extends JPanel {
             profiles::showProfile,
             this::showTabs,
             this::pictureUrl,
-            viewSave);
+            viewSave,
+            game -> play(session, socket, game));
 
     tabs.putClientProperty("JTabbedPane.tabAreaAlignment", "center");
     tabs.putClientProperty("JTabbedPane.minimumTabWidth", 130);
@@ -351,6 +355,23 @@ final class CrossplayBrowser extends JPanel {
         && !text.getText().isEmpty());
   }
 
+  /** Opens a running game on TripleA's board; a game whose board is open already stays as it is. */
+  private void play(final CrossplaySession session, final CrossplaySocket socket, final Game game) {
+    if (playing.containsKey(game.id())) {
+      return;
+    }
+    playing.put(
+        game.id(),
+        CrossplayTable.open(
+            session,
+            socket,
+            game,
+            why ->
+                JOptionPane.showMessageDialog(
+                    this, why, "The board could not open", JOptionPane.WARNING_MESSAGE),
+            () -> playing.remove(game.id())));
+  }
+
   /** A game the player created or joined opens at once. */
   private void showOwnGame(final Game game) {
     openGame(game);
@@ -487,9 +508,10 @@ final class CrossplayBrowser extends JPanel {
         Report.builder().username(username).reason("").category("name").target("name"));
   }
 
-  /** The sign-in ended: the windows opened from here close. */
+  /** The sign-in ended: the windows opened from here close, the boards too (their socket ends). */
   void close() {
     profiles.close();
+    List.copyOf(playing.values()).forEach(CrossplayTable::leave);
   }
 
   /** Shows the lists as the server sent them last. */

@@ -4,9 +4,7 @@ import games.strategy.engine.data.Change;
 import games.strategy.engine.data.GameData;
 import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.List;
-import javax.swing.tree.DefaultMutableTreeNode;
 
 /**
  * DefaultTreeModel is not serializable across jdk versions Instead we use an instance of this class
@@ -18,28 +16,13 @@ class SerializedHistory implements Serializable {
   private final List<SerializationWriter> writers = new ArrayList<>();
   private final GameData gameData;
 
-  SerializedHistory(final History history, final GameData data, final List<Change> changes) {
+  SerializedHistory(final History history, final GameData data) {
     gameData = data;
-    final Enumeration<?> enumeration =
-        ((DefaultMutableTreeNode) history.getRoot()).preorderEnumeration();
-    enumeration.nextElement();
-    int changeIndex = 0;
-    while (enumeration.hasMoreElements()) {
-      final HistoryNode node = (HistoryNode) enumeration.nextElement();
-      // write the changes to the start of the node
-      if (node instanceof IndexedHistoryNode indexedHistoryNode) {
-        while (changeIndex < indexedHistoryNode.getChangeStartIndex()) {
-          writers.add(new ChangeSerializationWriter(changes.get(changeIndex)));
-          changeIndex++;
-        }
-      }
-      // write the node itself
-      writers.add(node.getWriter());
-    }
-    // write out remaining changes
-    while (changeIndex < changes.size()) {
-      writers.add(new ChangeSerializationWriter(changes.get(changeIndex)));
-      changeIndex++;
+    for (final Object entry : history.getNodesAndChangesInSaveOrder()) {
+      writers.add(
+          entry instanceof Change change
+              ? new ChangeSerializationWriter(change)
+              : ((HistoryNode) entry).getWriter());
     }
   }
 

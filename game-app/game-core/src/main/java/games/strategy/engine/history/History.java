@@ -293,8 +293,30 @@ public class History extends DefaultTreeModel {
     }
   }
 
+  /// Returns the nodes below the root (each a {@link HistoryNode}) and the changes (each a {@link
+  /// Change}) in the order a save game writes them: the nodes in preorder, the changes of a node
+  /// before its next {@link IndexedHistoryNode}, the remaining changes at the end.
+  public List<Object> getNodesAndChangesInSaveOrder() {
+    final List<Object> entries = new ArrayList<>();
+    final Enumeration<?> nodes = ((DefaultMutableTreeNode) getRoot()).preorderEnumeration();
+    nodes.nextElement();
+    int changeIndex = 0;
+    while (nodes.hasMoreElements()) {
+      final HistoryNode node = (HistoryNode) nodes.nextElement();
+      if (node instanceof IndexedHistoryNode indexedHistoryNode) {
+        while (changeIndex < indexedHistoryNode.getChangeStartIndex()) {
+          entries.add(changes.get(changeIndex));
+          changeIndex++;
+        }
+      }
+      entries.add(node);
+    }
+    entries.addAll(changes.subList(changeIndex, changes.size()));
+    return entries;
+  }
+
   private Object writeReplace() {
-    return new SerializedHistory(this, gameData, changes);
+    return new SerializedHistory(this, gameData);
   }
 
   int getNextNewChangeIndex() {

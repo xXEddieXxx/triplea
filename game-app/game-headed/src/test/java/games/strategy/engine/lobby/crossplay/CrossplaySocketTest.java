@@ -104,6 +104,49 @@ final class CrossplaySocketTest {
         .containsExactly("presence");
   }
 
+  @DisplayName("The open question of a game stays for its board until a newer save of the game")
+  @Test
+  void openQuestionUntilNewerSave() {
+    socket.received("{\"type\":\"game_version\",\"gameId\":\"g1\",\"version\":4}");
+    socket.received(
+        "{\"type\":\"question\",\"id\":7,\"gameId\":\"g1\",\"seat\":\"Germans\",\"version\":4,"
+            + "\"ask\":{\"type\":\"end_turn\",\"player\":\"Germans\"}}");
+
+    assertThat(socket.openQuestion("g1").map(question -> question.get("id").getAsLong()))
+        .as("asked before the board opened: the board asks it")
+        .contains(7L);
+    assertThat(socket.openQuestion("g2")).as("no question in another game").isEmpty();
+
+    socket.received("{\"type\":\"game_version\",\"gameId\":\"g1\",\"version\":5}");
+
+    assertThat(socket.openQuestion("g1"))
+        .as("answered meanwhile, eg on the phone: the server saved again")
+        .isEmpty();
+  }
+
+  @DisplayName("A question the board answered is not asked again; a broken one is not kept")
+  @Test
+  void answeredQuestionIsForgotten() {
+    socket.received(
+        "{\"type\":\"question\",\"id\":7,\"gameId\":\"g1\",\"seat\":\"Germans\",\"version\":4,"
+            + "\"ask\":{\"type\":\"end_turn\",\"player\":\"Germans\"}}");
+
+    socket.answered("g1", 7);
+    socket.received("{\"type\":\"question\",\"id\":8,\"gameId\":\"g2\"}");
+    socket.received(
+        "{\"type\":\"question\",\"id\":9,\"gameId\":\"g3\",\"seat\":\"Germans\",\"version\":4,"
+            + "\"ask\":{\"type\":\"end_turn\",\"player\":\"Germans\"}}");
+    socket.answered("g3", 7);
+
+    assertThat(socket.openQuestion("g1"))
+        .as("answered on the board before the server saved again")
+        .isEmpty();
+    assertThat(socket.openQuestion("g3"))
+        .as("the answer to an earlier question does not drop the next one")
+        .isPresent();
+    assertThat(socket.openQuestion("g2")).as("a question without its version").isEmpty();
+  }
+
   @DisplayName("Without a connection a chat message is not sent")
   @Test
   void notConnected() {

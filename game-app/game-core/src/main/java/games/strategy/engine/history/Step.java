@@ -12,7 +12,7 @@ public class Step extends IndexedHistoryNode {
   @Serial private static final long serialVersionUID = 1015799886178275645L;
   private final @Nullable GamePlayer player;
   @Getter @NonNls private final String stepName;
-  @NonNls private final String delegateName;
+  @Getter @NonNls private final String delegateName;
 
   Step(
       final @NonNls String stepName,

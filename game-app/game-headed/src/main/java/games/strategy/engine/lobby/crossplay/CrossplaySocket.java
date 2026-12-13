@@ -10,9 +10,13 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
@@ -68,6 +72,10 @@ final class CrossplaySocket {
   private final Duration afterClose;
   private final Duration afterFailure;
   private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+  // the open question by game id; a board forgets its answered one from its own thread
+  private final Map<String, JsonObject> questions = new ConcurrentHashMap<>();
+  // the latest save's version by game id; on the event thread
+  private final Map<String, Long> versions = new HashMap<>();
   private final HttpClient http = HttpClient.newHttpClient();
   private volatile @Nullable WebSocket socket;
   private volatile boolean closed;
@@ -106,6 +114,47 @@ final class CrossplaySocket {
 
   void addListener(final Listener listener) {
     listeners.add(listener);
+  }
+
+  void removeListener(final Listener listener) {
+    listeners.remove(listener);
+  }
+
+  /**
+   * The question of a game that is open for the player, if one came on this connection: the server
+   * sends it once, also before the player opens the game's board. A newer save of the game means
+   * that it was answered, eg on the phone, or replaced. On the event thread.
+   */
+  Optional<JsonObject> openQuestion(final String gameId) {
+    return Optional.ofNullable(questions.get(gameId))
+        .filter(
+            question -> question.get("version").getAsLong() >= versions.getOrDefault(gameId, 0L));
+  }
+
+  /** The board answered the open question of a game: it is not asked again before the next one. */
+  void answered(final String gameId, final long questionId) {
+    // the server's next question may already be here
+    questions.computeIfPresent(
+        gameId, (game, question) -> question.get("id").getAsLong() == questionId ? null : question);
+  }
+
+  /** Remembers what the boards need of messages that came before they opened. */
+  private void remember(final String type, final JsonObject message) {
+    if (!message.has("gameId")
+        || !message.has("version")
+        || ("question".equals(type) && !message.has("id"))) {
+      // a question or new save names both; other messages are of no concern to a board
+      return;
+    }
+    switch (type) {
+      case "question" -> questions.put(message.get("gameId").getAsString(), message);
+      case "game_version" ->
+          versions.merge(
+              message.get("gameId").getAsString(), message.get("version").getAsLong(), Math::max);
+      default -> {
+        // of no concern to a board
+      }
+    }
   }
 
   /** Opens the connection in the background and keeps it open until {@link #close}. */
@@ -164,7 +213,12 @@ final class CrossplaySocket {
     return send(message);
   }
 
-  private synchronized boolean send(final JsonObject message) {
+  /**
+   * Sends a message of the game protocol, eg an {@code answer}.
+   *
+   * @return false if there is no connection right now; the message is not sent later.
+   */
+  synchronized boolean send(final JsonObject message) {
     final WebSocket open = socket;
     if (open == null || open.isOutputClosed()) {
       return false;
@@ -222,7 +276,16 @@ final class CrossplaySocket {
       // the server closes the connection of a version it does not talk to: not opened again
       closed = true;
     }
-    listeners.forEach(listener -> listener.received(type, message));
+    remember(type, message);
+    listeners.forEach(
+        listener -> {
+          // a message missing a field the listener reads must not keep it from the others
+          try {
+            listener.received(type, message);
+          } catch (final RuntimeException e) {
+            log.info("A {} message of the cross-platform server could not be read", type, e);
+          }
+        });
   }
 
   /** Reads a message as a record of its components, eg a {@code chat_message}. */

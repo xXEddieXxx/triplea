@@ -294,6 +294,7 @@ IGame (interface)
 - **`IGameLoader`** — Interface for game-specific initialization: `newPlayers()` creates player instances, `startGame()` begins gameplay.
 - **`IGameModifiedChannel`** — Broadcast channel for all state changes: `gameDataChanged(Change)`, `stepChanged(...)`, history events.
 - **`HistorySynchronizer`** — Maintains a parallel `GameData` copy synced with game history, allowing the UI to browse history independently of the live game.
+- **`SaveCatchUp`** — Brings a `ClientGame`'s data up to a newer save of the same game without replacing the data object: replays what the newer save's history adds (nodes and changes, each only ever added to, `History.getNodesAndChangesInSaveOrder`), as a host would have sent it; refuses a save whose history does not continue the shown one. Used for games a remote server plays (game-headed's cross-platform board).
 - **`GameDataUtils`** — Serialization utilities: deep clone, byte array conversion, object translation between `GameData` instances.
 - **`GameRunner`** — Static constants: `PORT` (3300), `TRIPLEA_HEADLESS` property, `BOT_GAME_HOST_COMMENT`.
 - **`LocalPlayers`** — Tracks which `Player` instances are local to the current node (human or AI).

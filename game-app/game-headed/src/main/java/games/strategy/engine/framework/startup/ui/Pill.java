@@ -12,10 +12,10 @@ import javax.swing.JLabel;
 import javax.swing.UIManager;
 
 /**
- * A short word on a rounded tint, eg "NEW" on a forum topic or "MAP" on an update: small, bold and
- * a little spaced, it marks a row without competing with its title.
+ * A short word on a rounded tint, eg "NEW" on a forum topic, "MAP" on an update or "OPEN" on a game
+ * of the lobby: small, bold and a little spaced, it marks a row without competing with its title.
  */
-final class Pill extends JLabel {
+public final class Pill extends JLabel {
   @Serial private static final long serialVersionUID = -1548934905267401713L;
 
   /** The room around the word: the tint hugs it, rounded at the ends. */
@@ -26,7 +26,9 @@ final class Pill extends JLabel {
   private final Color tint;
 
   private Pill(final String text, final Color foreground, final Color tint) {
-    super(text);
+    // the word can be a server's, eg a player's name in "bob to move": never read as HTML
+    putClientProperty("html.disable", Boolean.TRUE);
+    setText(text);
     this.tint = tint;
     setForeground(foreground);
     setFont(getFont().deriveFont(Font.BOLD, getFont().getSize2D() - 3));
@@ -34,14 +36,14 @@ final class Pill extends JLabel {
   }
 
   /** In the accent color, the one color of the menu, eg "NEW". */
-  static Pill newAccented(final String text) {
+  public static Pill newAccented(final String text) {
     final Color accent = UIManager.getColor("TripleA.highlightBackground");
     final Color color = accent == null ? LookAndFeel.getSecondaryTextColor() : accent;
     return new Pill(text, color, MenuColors.withAlpha(color, 38));
   }
 
   /** In the quiet text color, eg the kind of an update. */
-  static Pill newQuiet(final String text) {
+  public static Pill newQuiet(final String text) {
     final Color foreground = UIManager.getColor("Label.foreground");
     final Color tint = MenuColors.withAlpha(foreground == null ? Color.GRAY : foreground, 18);
     return new Pill(text, LookAndFeel.getSecondaryTextColor(), tint);

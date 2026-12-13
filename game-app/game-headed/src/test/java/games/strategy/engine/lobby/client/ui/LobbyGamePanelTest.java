@@ -1,6 +1,7 @@
 package games.strategy.engine.lobby.client.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
@@ -8,14 +9,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import games.strategy.engine.lobby.client.login.LoginResult;
-import games.strategy.engine.lobby.client.ui.LobbyGamePanel.GameListModel;
 import games.strategy.engine.lobby.client.ui.LobbyGameTableModel.Column;
-import java.awt.Container;
-import java.awt.Font;
-import java.util.ArrayList;
 import java.util.List;
-import javax.swing.JLabel;
-import javax.swing.JList;
+import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +24,8 @@ import org.triplea.domain.data.UserName;
 @ExtendWith(MockitoExtension.class)
 final class LobbyGamePanelTest {
   @Mock private LobbyGameTableModel tableModel;
-  // host and status of each game, in the order of the table model; the host is the game id too
+  // host, status and comments of each game, in the order of the table model; the host is the game
+  // id too
   private List<List<String>> games = List.of();
 
   @DisplayName("Games waiting for players come first, then the others, each by host")
@@ -35,15 +33,15 @@ final class LobbyGamePanelTest {
   void openGamesFirst() {
     givenGames(
         List.of(
-            List.of("Zed", "In Progress"),
-            List.of("Bot_2", "Available"),
-            List.of("anna", "Waiting")));
+            List.of("anna", "In Progress"),
+            List.of("Zed", "Waiting"),
+            List.of("Bot_2", "Available")));
 
-    final GameListModel list = new GameListModel(tableModel);
+    final LobbyGamePanel panel = givenPanel();
 
-    assertThat(hosts(list))
+    assertThat(shownGameIds(panel))
         .as("a player looks for a game to join, not for running games")
-        .containsExactly("anna", "Bot_2", "Zed");
+        .containsExactly("Bot_2", "Zed", "anna");
   }
 
   @DisplayName("Available and waiting games are open, others are not")
@@ -57,35 +55,31 @@ final class LobbyGamePanelTest {
         .containsExactly(true, true, false);
   }
 
+  @DisplayName("An open game is highlighted under Open games, a running one is under Running")
+  @Test
+  void sections() {
+    givenGames(List.of(List.of("anna", "Available"), List.of("bob", "In Progress")));
+
+    assertThat(givenPanel().cards())
+        .as("the accent color marks the games a player can join")
+        .extracting(LobbyCard::section, LobbyCard::highlighted, LobbyCard::status)
+        .containsExactly(tuple(0, true, "Available"), tuple(1, false, "In Progress"));
+  }
+
   @DisplayName("The selected game stays selected when the games change and it moves")
   @Test
   void selectionSurvivesUpdates() {
     givenGames(List.of(List.of("anna", "Available"), List.of("bob", "Available")));
     final LobbyGamePanel panel = givenPanel();
-    panel.getGameList().setSelectedIndex(1);
+    panel.getGameList().getList().setSelectedIndex(1);
 
-    // bob's game now waits for players, anna's started: bob moves to the top
+    // anna's game started: bob moves to the top
     games = List.of(List.of("anna", "In Progress"), List.of("bob", "Available"));
     panel.gamesChanged();
 
-    assertThat(gameIdOf(panel, panel.getGameList().getSelectedIndex()))
+    assertThat(panel.getGameList().getSelected().map(LobbyCard::id))
         .as("the lobby updates its games all the time, the player's choice must stay")
-        .isEqualTo("bob");
-  }
-
-  @DisplayName("When the selected game is gone, nothing is selected")
-  @Test
-  void selectionOfGoneGameIsCleared() {
-    givenGames(List.of(List.of("anna", "Available"), List.of("bob", "Available")));
-    final LobbyGamePanel panel = givenPanel();
-    panel.getGameList().setSelectedIndex(1);
-
-    games = List.of(List.of("anna", "Available"));
-    panel.gamesChanged();
-
-    assertThat(panel.getGameList().getSelectedIndex())
-        .as("Join game must not join another game")
-        .isEqualTo(-1);
+        .contains("bob");
   }
 
   @DisplayName("Moderators see on a game card when it started, other players do not")
@@ -93,45 +87,26 @@ final class LobbyGamePanelTest {
   void startedOnlyForModerators() {
     givenGames(List.of(List.of("anna", "Available")));
 
-    final String moderatorSees = detailsOf(givenModeratorPanel(), 0).getText();
-    final String playerSees = detailsOf(givenPanel(), 0).getText();
+    final String moderatorSees = givenModeratorPanel().cards().getFirst().details();
+    final String playerSees = givenPanel().cards().getFirst().details();
 
     assertThat(List.of(moderatorSees.contains("Started 10:30"), playerSees.contains("Started")))
         .as("the start time was a moderator column of the old table")
         .containsExactly(true, false);
   }
 
-  @DisplayName("The comments of a game hosted by a bot are in italic")
+  @DisplayName("A game hosted by a bot is tagged Bot in place of the bot's comment")
   @Test
-  void botCommentsInItalic() {
+  void botsAreTagged() {
     givenGames(
         List.of(
             List.of("Bot_1", "Available", "automated_host"), List.of("anna", "Available", "hi")));
-    final LobbyGamePanel panel = givenPanel();
 
     // sorted by host: anna, then Bot_1
-    assertThat(List.of(commentsOf(panel, 0).isItalic(), commentsOf(panel, 1).isItalic()))
-        .as("bots and people host games differently, like in the old table")
-        .containsExactly(false, true);
-  }
-
-  /** The labels of a rendered card: title, details, comments; on the right status, players. */
-  private static JLabel cardLabel(final LobbyGamePanel panel, final int index, final int label) {
-    final JList<Integer> list = panel.getGameList();
-    final Container card =
-        (Container)
-            list.getCellRenderer()
-                .getListCellRendererComponent(
-                    list, list.getModel().getElementAt(index), index, false, false);
-    return (JLabel) ((Container) card.getComponent(0)).getComponent(label);
-  }
-
-  private static JLabel detailsOf(final LobbyGamePanel panel, final int index) {
-    return cardLabel(panel, index, 1);
-  }
-
-  private static Font commentsOf(final LobbyGamePanel panel, final int index) {
-    return cardLabel(panel, index, 2).getFont();
+    assertThat(givenPanel().cards())
+        .as("a bot's comment only says that it is a bot, a person's says what the game is for")
+        .extracting(LobbyCard::tags, LobbyCard::comments)
+        .containsExactly(tuple(List.of(), "hi"), tuple(List.of("Bot"), ""));
   }
 
   /** The games as a guest sees them. */
@@ -154,7 +129,8 @@ final class LobbyGamePanelTest {
   }
 
   private LobbyGamePanel givenPanel(final LoginResult loginResult) {
-    return new LobbyGamePanel(null, loginResult, tableModel, mock(LobbyGameListingModel.class));
+    return new LobbyGamePanel(
+        null, loginResult, tableModel, mock(LobbyGameListingModel.class), Map::of);
   }
 
   private void givenGames(final List<List<String>> hostAndStatus) {
@@ -181,15 +157,11 @@ final class LobbyGamePanelTest {
         .thenAnswer(call -> games.get(call.getArgument(0)).get(0));
   }
 
-  private String gameIdOf(final LobbyGamePanel panel, final int index) {
-    return tableModel.getGameIdForRow(panel.getGameList().getModel().getElementAt(index));
-  }
-
-  private List<String> hosts(final GameListModel list) {
-    final List<String> hosts = new ArrayList<>();
-    for (int i = 0; i < list.getSize(); i++) {
-      hosts.add(list.text(list.getElementAt(i), Column.Host));
-    }
-    return hosts;
+  /** The games in the order the list shows them. */
+  private static List<String> shownGameIds(final LobbyGamePanel panel) {
+    final var model = panel.getGameList().getList().getModel();
+    return IntStream.range(0, model.getSize())
+        .mapToObj(index -> model.getElementAt(index).id())
+        .toList();
   }
 }

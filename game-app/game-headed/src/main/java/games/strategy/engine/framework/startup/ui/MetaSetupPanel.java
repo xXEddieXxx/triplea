@@ -394,8 +394,8 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * The ways to play with others as entries like those of the main menu, each with a line on what
-   * it is good for, in two groups: online (the lobby, with how busy it is, hosting and joining a
-   * game) and by message (by forum and by email).
+   * it is good for, in two groups: online (the lobby, with how busy it is, cross-platform play,
+   * hosting and joining a game) and by message (by forum and by email).
    */
   private JComponent newMultiplayerMenu(
       final I18nResourceBundle bundle, final MainMenuSources sources) {
@@ -408,7 +408,7 @@ public class MetaSetupPanel extends SetupPanel {
     final List<JComponent> rows = new ArrayList<>(entries);
     // the headings before the lobby and before the forum
     rows.add(0, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.Online"), 0));
-    rows.add(4, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.ByMessage"), 24));
+    rows.add(5, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.ByMessage"), 24));
     final JPanel column = new JPanel(new GridBagLayout());
     IntStream.range(0, rows.size())
         .forEach(row -> column.add(rows.get(row), newRowConstraints(row, row == 0 ? 0 : 4, 0)));
@@ -430,8 +430,8 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * The ways to play with others: the lobby, highlighted and with the line of how busy it is,
-   * hosting and joining a game, by forum and by email; play by forum opens the player's forum games
-   * ({@link ForumGamesPanel}).
+   * cross-platform play with the players of TripleA Mobile, hosting and joining a game, by forum
+   * and by email; play by forum opens the player's forum games ({@link ForumGamesPanel}).
    */
   @VisibleForTesting
   static List<MenuEntry> newMultiplayerEntries(
@@ -445,6 +445,8 @@ public class MetaSetupPanel extends SetupPanel {
             bundle.getText(KEY_PREFIX + "PlayOnline.Desc"),
             lobbyStatus);
     lobby.addActionListener(e -> model.login());
+    final MenuEntry crossplay = newWayToPlay(bundle, "Crossplay");
+    crossplay.addActionListener(e -> model.showCrossplay());
     final MenuEntry host = newWayToPlay(bundle, "HostNetworkGame");
     host.addActionListener(e -> new Thread(model::showServer).start());
     final MenuEntry join = newWayToPlay(bundle, "ConnectToNetworkedGame");
@@ -453,7 +455,7 @@ public class MetaSetupPanel extends SetupPanel {
     forum.addActionListener(e -> showForumGames.run());
     final MenuEntry email = newWayToPlay(bundle, "PlayByEmail");
     email.addActionListener(e -> model.showPbem());
-    return List.of(lobby, host, join, forum, email);
+    return List.of(lobby, crossplay, host, join, forum, email);
   }
 
   /** Creates an entry from the i18n texts "startup.SetupPanelModel.btn.{key}.Lbl" and ".Desc". */

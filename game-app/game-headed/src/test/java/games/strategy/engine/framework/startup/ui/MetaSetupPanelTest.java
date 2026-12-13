@@ -157,9 +157,10 @@ final class MetaSetupPanelTest {
     findEntry(mainMenu, text("startup.MetaSetupPanel.Multiplayer")).doClick();
 
     assertThat(visibleEntries(mainMenu))
-        .as("the lobby first, then hosting and joining, then the forum and email")
+        .as("the lobby first, then cross-platform, hosting and joining, then the forum and email")
         .containsExactly(
             text(KEY_PREFIX + "PlayOnline.Lbl"),
+            text(KEY_PREFIX + "Crossplay.Lbl"),
             text(KEY_PREFIX + "HostNetworkGame.Lbl"),
             text(KEY_PREFIX + "ConnectToNetworkedGame.Lbl"),
             text(KEY_PREFIX + "PlayByForum.Lbl"),

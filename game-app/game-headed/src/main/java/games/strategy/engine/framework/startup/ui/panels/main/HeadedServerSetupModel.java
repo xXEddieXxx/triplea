@@ -25,6 +25,7 @@ import games.strategy.engine.lobby.client.login.LoginMode;
 import games.strategy.engine.lobby.client.login.LoginResult;
 import games.strategy.engine.lobby.client.ui.LobbyModel;
 import games.strategy.engine.lobby.client.ui.LobbyPanel;
+import games.strategy.engine.lobby.crossplay.CrossplayPanel;
 import games.strategy.engine.posted.game.pbem.IEmailSender;
 import games.strategy.engine.posted.game.pbem.PbemMessagePoster;
 import games.strategy.engine.posted.game.pbf.IForumPoster;
@@ -96,18 +97,21 @@ public class HeadedServerSetupModel {
    * Opens a save from outside the client, eg from the file manager: on the main menu, which does
    * not show the selected game, like Continue; on a setup screen into that screen.
    *
-   * @return whether the save opened: not when it did not load or the player stayed in the lobby
+   * @return whether the save opened: not when it did not load or the player stayed online
    */
   public boolean openSavedGame(final Path save) {
-    // the main menu and the lobby show no game selection: continue the save on its screen
+    // the main menu and the online screens show no game selection: continue the save on its screen
     if (panel == null || panel.isFullWindow()) {
-      // the save would replace the lobby and end its connection: only if the player agrees
+      // the save would replace the lobby or the cross-platform screen and end its connection or
+      // sign-in: only if the player agrees
       if (panel != null
           && !panel.isMainMenu()
           && JOptionPane.showConfirmDialog(
                   ui,
-                  "Opening the saved game leaves the lobby. Open it anyway?",
-                  "Leave the lobby?",
+                  "Opening the saved game leaves \""
+                      + panel.getScreenTitle()
+                      + "\". Open it anyway?",
+                  "Leave this screen?",
                   JOptionPane.OK_CANCEL_OPTION)
               != JOptionPane.OK_OPTION) {
         return false;
@@ -262,5 +266,13 @@ public class HeadedServerSetupModel {
             loginResult,
             error -> SwingComponents.showError(null, "Error communicating with lobby", error));
     setGameTypePanel(new LobbyPanel(lobbyModel, ui, this::showSelectType));
+  }
+
+  /**
+   * Shows cross-platform play, the games of the TripleA Mobile server, in the main window; the
+   * player signs in there. Leaving it shows the main menu again.
+   */
+  public void showCrossplay() {
+    setGameTypePanel(new CrossplayPanel(this::showSelectType));
   }
 }

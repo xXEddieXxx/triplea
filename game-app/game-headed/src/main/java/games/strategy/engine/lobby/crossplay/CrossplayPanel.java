@@ -1,6 +1,7 @@
 package games.strategy.engine.lobby.crossplay;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.gson.JsonObject;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.startup.launcher.ILauncher;
 import games.strategy.engine.framework.startup.ui.MetaSetupPanel;
@@ -10,7 +11,7 @@ import games.strategy.engine.lobby.client.ui.CardList;
 import games.strategy.engine.lobby.crossplay.CrossplayBrowser.Lists;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.GridBagLayout;
+import java.awt.FlowLayout;
 import java.io.Serial;
 import java.net.URI;
 import java.util.List;
@@ -18,28 +19,22 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
-import java.util.stream.IntStream;
 import javax.annotation.Nullable;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import lombok.extern.slf4j.Slf4j;
-import org.triplea.swing.JButtonBuilder;
-import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
-import org.triplea.swing.jpanel.GridBagConstraintsFill;
 
 /**
  * Cross-platform play as a screen of the main window: the player signs in with the account of the
- * TripleA Mobile app on its server and sees what the app's Online screen shows ({@link
- * CrossplayBrowser}), read again every few seconds. A first step: the games run on the server, and
- * taking a seat and playing a turn is only possible in the app so far.
+ * TripleA Mobile app on its server, or creates one ({@link CrossplaySignIn}), and then has what the
+ * app's Online screens offer ({@link CrossplayBrowser}): the games, the lobby, friends, chat,
+ * profiles. The lists are read again every few seconds and at once when the server says over the
+ * socket ({@link CrossplaySocket}) that something changed. The games run on the server; playing a
+ * turn is only possible in the app so far.
  */
 @Slf4j
 public final class CrossplayPanel extends SetupPanel {
@@ -52,22 +47,46 @@ public final class CrossplayPanel extends SetupPanel {
   private static final String TITLE = "Cross-platform";
   private static final String SIGN_IN = "signIn";
   private static final String ONLINE = "online";
+  private static final String RESUMING = "resuming";
   private static final int REFRESH_MILLIS = 15_000;
+  private static final int REFRESH_SOON_MILLIS = 1500;
 
+  /**
+   * Under the lists while nothing else is to say. The server counts a player with an open socket as
+   * online: it sends the phone no notification and gives less time for decisions out of turn.
+   */
+  private static final String ONLINE_NOTE =
+      "While this page is open you count as online: your phone gets no \"Your turn\" messages.";
+
+  /**
+   * What the socket sends when a list this screen shows changed on the server. What a broken
+   * connection missed, the next regular reading brings.
+   */
+  private static final List<String> LIST_CHANGES =
+      List.of("lobby_update", "friends_changed", "presence", "game_version");
+
+  private final transient URI server;
   private final transient CrossplayClient client;
-  private final CrossplayBrowser browser;
+  private final transient Supplier<Map<String, String>> mapPictures;
+  private final transient CrossplayMemory memory;
+  private final CrossplaySignIn signIn;
   private final CardLayout pages = new CardLayout();
   private final JPanel content = new JPanel(pages);
-  private final JTextField username = new JTextField(22);
-  private final JPasswordField password = new JPasswordField(22);
-  private final JButton logIn = new JButtonBuilder("Log in").actionListener(this::logIn).build();
-  private final JLabel signInMessage = new JLabel(" ");
-  private final JLabel signedInAs = BackBar.newNote("");
-  private final JButton logOut = new JButtonBuilder("Log out").actionListener(this::logOut).build();
+  private final JPanel online = new JPanel(new BorderLayout(0, 8));
+  private final JPanel barActions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
   private final JLabel loadMessage = new JLabel(" ");
-  private final Timer refreshTimer = new Timer(REFRESH_MILLIS, e -> refresh());
+  private final Timer refreshTimer = new Timer(REFRESH_MILLIS, e -> refreshRegularly());
+  private final Timer refreshSoon = new Timer(REFRESH_SOON_MILLIS, e -> refresh());
   private transient @Nullable CrossplaySession session;
+  private transient @Nullable CrossplaySocket socket;
+  private @Nullable CrossplayBrowser browser;
+  // under the lists while nothing is being read and nothing failed
+  private String idleMessage = ONLINE_NOTE;
   private boolean loading;
+  // something changed while the lists were being read: they are read once more
+  private boolean readAgain;
+  // the last lists read were not shown, as something changed meanwhile
+  private boolean skippedLast;
   // another screen replaced this one; a sign-in that returns now is ended at once
   private boolean closed;
 
@@ -75,173 +94,233 @@ public final class CrossplayPanel extends SetupPanel {
    * @param leave Shows the main menu.
    */
   public CrossplayPanel(final Runnable leave) {
-    this(
-        CrossplayClient.newClient(URI.create(System.getProperty(SERVER_PROPERTY, DEFAULT_SERVER))),
-        leave,
-        CardList::installedMapPictures);
+    this(URI.create(System.getProperty(SERVER_PROPERTY, DEFAULT_SERVER)), leave);
+  }
+
+  private CrossplayPanel(final URI server, final Runnable leave) {
+    this(server, leave, CardList::installedMapPictures, CrossplayMemory.newClientSettings(server));
   }
 
   @VisibleForTesting
   CrossplayPanel(
-      final CrossplayClient client,
+      final URI server,
       final Runnable leave,
-      final Supplier<Map<String, String>> mapPictures) {
-    this.client = client;
-    // they show what the server answers: never read as HTML
-    signInMessage.putClientProperty("html.disable", Boolean.TRUE);
+      final Supplier<Map<String, String>> mapPictures,
+      final CrossplayMemory memory) {
+    this.server = server;
+    client = CrossplayClient.newClient(server);
+    this.mapPictures = mapPictures;
+    this.memory = memory;
+    signIn = new CrossplaySignIn(client, this::showOnline, memory::forgetRefreshToken);
+    refreshSoon.setRepeats(false);
+    // it shows what the server answers: never read as HTML
     loadMessage.putClientProperty("html.disable", Boolean.TRUE);
-    browser = new CrossplayBrowser(mapPictures);
-    final JPanel online = new JPanel(new BorderLayout(0, 8));
-    online.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
-    online.add(browser, BorderLayout.CENTER);
     loadMessage.setForeground(LookAndFeel.getSecondaryTextColor());
+    loadMessage.setHorizontalAlignment(JLabel.CENTER);
+    LookAndFeel.setSmallStyle(loadMessage);
+    online.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
     online.add(loadMessage, BorderLayout.SOUTH);
-    content.add(newSignInForm(), SIGN_IN);
+    content.add(signIn, SIGN_IN);
     content.add(online, ONLINE);
+    content.add(new JLabel("Signing in…", JLabel.CENTER), RESUMING);
+    barActions.setOpaque(false);
 
     setLayout(new BorderLayout());
-    // the bar reaches the window edges, as on every screen
-    add(newBar(leave), BorderLayout.NORTH);
+    // the bar reaches the window edges, as on every screen; the main menu replaces this screen,
+    // which keeps the sign-in (cancel)
+    add(
+        new BackBar(MetaSetupPanel.getMainMenuTitle(), TITLE, leave, barActions),
+        BorderLayout.NORTH);
     add(content, BorderLayout.CENTER);
-    showSignIn("");
+    memory.refreshToken().ifPresentOrElse(this::resume, () -> showSignIn(""));
   }
 
-  /** The bar of every screen; on its right who is signed in and the way to sign out. */
-  private JComponent newBar(final Runnable leave) {
-    signedInAs.putClientProperty("html.disable", Boolean.TRUE);
-    final JPanel actions = new JPanel(new GridBagLayout());
-    actions.setOpaque(false);
-    actions.add(signedInAs, new GridBagConstraintsBuilder(0, 0).build());
-    actions.add(logOut, new GridBagConstraintsBuilder(1, 0).insets(0, 8, 0, 0).build());
-    // the main menu replaces this screen, which signs out (cancel)
-    return new BackBar(MetaSetupPanel.getMainMenuTitle(), TITLE, leave, actions);
-  }
-
-  /** As the mobile app asks: name and password; accounts are made in the app. */
-  private JComponent newSignInForm() {
-    username.addActionListener(e -> password.requestFocusInWindow());
-    password.addActionListener(e -> logIn());
-    LookAndFeel.setPrimaryButtonStyle(logIn);
-    final List<JComponent> rows =
-        List.of(
-            LookAndFeel.newSectionLabel("TripleA Mobile account"),
-            newNote(
-                "<html><div style='width:300px'>See the lobby, your games and your friends of the"
-                    + " TripleA Mobile server. Playing a turn from the desktop is not possible yet."
-                    + "</div></html>"),
-            new JLabel("Username"),
-            username,
-            new JLabel("Password"),
-            password,
-            signInMessage,
-            logIn,
-            newNote("No account yet? Create one in the TripleA Mobile app."));
-    final JPanel form = new JPanel(new GridBagLayout());
-    IntStream.range(0, rows.size())
-        .forEach(
-            row ->
-                form.add(
-                    rows.get(row),
-                    new GridBagConstraintsBuilder(0, row)
-                        .fill(GridBagConstraintsFill.HORIZONTAL)
-                        // more room above a field's label than between the label and its field
-                        .insets(rows.get(row) instanceof JLabel ? 14 : 4, 0, 0, 0)
-                        .build()));
-    // centered in the window
-    final JPanel page = new JPanel(new GridBagLayout());
-    page.add(form);
-    return page;
-  }
-
-  private static JLabel newNote(final String text) {
-    final JLabel note = new JLabel(text);
-    note.setForeground(LookAndFeel.getSecondaryTextColor());
-    return note;
-  }
-
-  private void logIn() {
-    if (!logIn.isEnabled()) {
-      // Enter in the password field while a sign-in runs: one sign-in at a time
-      return;
-    }
-    final String name = username.getText().strip();
-    final String secret = new String(password.getPassword());
-    if (name.isEmpty() || secret.isEmpty()) {
-      signInMessage.setText("Enter your username and your password.");
-      return;
-    }
-    logIn.setEnabled(false);
-    signInMessage.setText("Signing in...");
-    CompletableFuture.supplyAsync(() -> CrossplaySession.login(client, name, secret))
+  /** The player signed in before and did not log out: no form to fill in again. */
+  private void resume(final String refreshToken) {
+    // no form meanwhile: nothing typed into it can be lost, and no second sign-in can start
+    pages.show(content, RESUMING);
+    CompletableFuture.supplyAsync(() -> CrossplaySession.resume(client, refreshToken))
         .whenComplete(
-            (signedIn, error) ->
+            (resumed, error) ->
                 SwingUtilities.invokeLater(
                     () -> {
-                      logIn.setEnabled(true);
-                      if (error != null) {
-                        signInMessage.setText(CrossplaySession.describe(error));
-                      } else if (closed) {
-                        end(signedIn);
-                      } else {
-                        showOnline(signedIn);
+                      if (error == null) {
+                        // the kept token is used up: the new one is kept at once
+                        resumed.keepSignedIn(memory::keepRefreshToken);
+                        // the player left meanwhile: kept for the next visit, not held by a form
+                        if (!closed) {
+                          // through the form: a moderator may have ordered a new name meanwhile,
+                          // which it asks for; else it goes on to the lists
+                          pages.show(content, SIGN_IN);
+                          signIn.enter(resumed);
+                        }
+                        return;
+                      }
+                      if (CrossplaySession.isSignedOut(error)
+                          && memory.refreshToken().filter(refreshToken::equals).isPresent()) {
+                        // the server ended it, eg after weeks or a new password on the phone;
+                        // a newer token, eg of another visit, stays
+                        memory.forgetRefreshToken();
+                      }
+                      // a sign-in shown meanwhile stays shown
+                      if (!closed && session == null) {
+                        showSignIn(
+                            CrossplaySession.isSignedOut(error)
+                                ? ""
+                                // kept: the server may be back next time
+                                : CrossplaySession.describe(error));
                       }
                     }));
   }
 
   private void showOnline(final CrossplaySession signedIn) {
+    if (session != null) {
+      // one more sign-in while one is shown, eg the kept one while the player typed a password
+      end(signedIn);
+      return;
+    }
+    signedIn.keepSignedIn(memory::keepRefreshToken);
+    if (closed) {
+      // a sign-in that came back after the player left: it is kept for the next visit
+      return;
+    }
     session = signedIn;
-    password.setText("");
-    signedInAs.setText("Signed in as " + signedIn.getUsername());
-    logOut.setVisible(true);
+    final CrossplaySocket opened = new CrossplaySocket(server, signedIn);
+    socket = opened;
+    opened.addListener(this::received);
+    final CrossplayBrowser shown =
+        new CrossplayBrowser(signedIn, opened, mapPictures, memory, this::refresh, this::logOut);
+    browser = shown;
+    online.add(shown, BorderLayout.CENTER);
+    barActions.add(shown.newAccountActions());
+    barActions.revalidate();
     loadMessage.setText("Loading...");
-    // not the lists of the player signed in before
-    browser.show(Lists.EMPTY, signedIn.getUsername());
     pages.show(content, ONLINE);
+    opened.connect();
     refreshTimer.start();
     refresh();
   }
 
+  /** The server says over the socket that something changed, or that it will not talk to us. */
+  @VisibleForTesting
+  void received(final String type, final JsonObject message) {
+    // a private message changes the unread count of a friend; the lobby's chat changes no list
+    final boolean privateMessage =
+        "chat_message".equals(type)
+            && message.has("channel")
+            && message.get("channel").getAsString().startsWith("dm:");
+    if (LIST_CHANGES.contains(type) || privateMessage) {
+      // a running game changes many times a second while an AI moves: one reading for all of it
+      if (!refreshSoon.isRunning()) {
+        refreshSoon.start();
+      }
+    } else if (CrossplaySocket.UPDATE_REQUIRED.equals(type)) {
+      // stays until the player leaves: the socket does not connect again
+      idleMessage =
+          "The server needs a newer TripleA for chat and live updates; the lists still work.";
+      loadMessage.setText(idleMessage);
+    }
+  }
+
+  /** Every few seconds: also the moment to find out whether the socket is still alive. */
+  private void refreshRegularly() {
+    Optional.ofNullable(socket).ifPresent(CrossplaySocket::ping);
+    refresh();
+  }
+
   /** Reads the lists again, in the background; one reading at a time. */
-  private void refresh() {
+  @VisibleForTesting
+  void refresh() {
     final CrossplaySession current = session;
-    if (current == null || loading) {
+    if (current == null) {
+      return;
+    }
+    if (loading) {
+      readAgain = true;
       return;
     }
     loading = true;
     CompletableFuture.supplyAsync(
-            () -> new Lists(current.games(), current.lobby(), current.friends()))
+            () ->
+                new Lists(
+                    current.games(),
+                    current.lobby(),
+                    current.friends(),
+                    current.call(CrossplayClient::activePlayers),
+                    current.call(CrossplayClient::blocks)))
         .whenComplete(
-            (lists, error) ->
-                SwingUtilities.invokeLater(
-                    () -> {
-                      loading = false;
-                      if (current != session) {
-                        // signed out since; a player who signed in meanwhile waits for the lists
-                        refresh();
-                        return;
-                      }
-                      if (error == null) {
-                        loadMessage.setText(" ");
-                        browser.show(lists, current.getUsername());
-                      } else if (CrossplaySession.isSignedOut(error)) {
-                        signOut();
-                        showSignIn("You were signed out. Log in again.");
-                      } else {
-                        // the lists read last stay
-                        loadMessage.setText(CrossplaySession.describe(error) + " Trying again.");
-                      }
-                    }));
+            (lists, error) -> SwingUtilities.invokeLater(() -> listsRead(current, lists, error)));
   }
 
-  private void logOut() {
-    signOut();
+  private void listsRead(
+      final CrossplaySession reader, final @Nullable Lists lists, final @Nullable Throwable error) {
+    loading = false;
+    final boolean again = readAgain;
+    readAgain = false;
+    if (reader != session) {
+      // signed out since; a player who signed in meanwhile waits for the lists
+      refresh();
+    } else if (error == null) {
+      loadMessage.setText(idleMessage);
+      // read before a change, eg a seat the player just took: shown, the seat would be free again;
+      // but only once in a row, or changes that never stop would never let the lists show
+      if (again && !skippedLast) {
+        skippedLast = true;
+        refresh();
+      } else {
+        skippedLast = false;
+        Optional.ofNullable(browser).ifPresent(shown -> shown.show(lists));
+        if (again) {
+          refresh();
+        }
+      }
+    } else if (CrossplaySession.isSignedOut(error)) {
+      reader.stopKeeping();
+      memory.forgetRefreshToken();
+      leaveSession();
+      showSignIn(CrossplaySession.SIGNED_OUT);
+    } else {
+      // the lists read last stay
+      loadMessage.setText(CrossplaySession.describe(error) + " Trying again.");
+      if (again) {
+        refresh();
+      }
+    }
+  }
+
+  /**
+   * The player's own doing: Log out, or a window of the browser, eg the account's deletion. The
+   * sign-in ends on the server and is forgotten here.
+   */
+  @VisibleForTesting
+  void logOut() {
+    // a trade still under way must not keep the sign-in again
+    Optional.ofNullable(session).ifPresent(CrossplaySession::stopKeeping);
+    memory.forgetRefreshToken();
+    Optional.ofNullable(session).ifPresent(CrossplayPanel::end);
+    leaveSession();
     showSignIn("");
   }
 
-  private void signOut() {
+  /** Stops showing the signed-in player; the sign-in itself stays, eg for the next visit. */
+  private void leaveSession() {
     refreshTimer.stop();
-    Optional.ofNullable(session).ifPresent(CrossplayPanel::end);
+    refreshSoon.stop();
+    idleMessage = ONLINE_NOTE;
+    skippedLast = false;
+    Optional.ofNullable(socket).ifPresent(CrossplaySocket::close);
+    socket = null;
     session = null;
+    Optional.ofNullable(browser)
+        .ifPresent(
+            shown -> {
+              shown.close();
+              online.remove(shown);
+            });
+    browser = null;
+    barActions.removeAll();
+    barActions.revalidate();
+    barActions.repaint();
   }
 
   /** Tells the server that the sign-in is over; it also ends on its own after some weeks. */
@@ -255,16 +334,8 @@ public final class CrossplayPanel extends SetupPanel {
   }
 
   private void showSignIn(final String message) {
-    signedInAs.setText("");
-    logOut.setVisible(false);
-    signInMessage.setText(message.isEmpty() ? " " : message);
+    signIn.showLogIn(message);
     pages.show(content, SIGN_IN);
-  }
-
-  @Override
-  public void addNotify() {
-    super.addNotify();
-    SwingUtilities.invokeLater(username::requestFocusInWindow);
   }
 
   @Override
@@ -292,11 +363,13 @@ public final class CrossplayPanel extends SetupPanel {
     return TITLE;
   }
 
-  /** Another screen replaces this one, eg the main menu: signs out. */
+  /** Another screen replaces this one, eg the main menu: the player stays signed in. */
   @Override
   public void cancel() {
     closed = true;
-    signOut();
+    leaveSession();
+    // also ends a sign-in that the form still holds, waiting for a new name
+    signIn.showLogIn("");
   }
 
   @Override

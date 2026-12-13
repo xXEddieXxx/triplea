@@ -59,10 +59,10 @@ import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 
 /**
  * A list of {@link LobbyCard}s in sections, each under a heading with the number of its entries, eg
- * "OPEN GAMES · 3" above "RUNNING · 12": the games of the lobby, and the games, friends and nations
- * of the cross-platform server. A list of several sections has a bar above it with a search and one
- * filter per section, and one to hide the entries that need a password while there are any. The
- * selected entry stays selected when the entries change, as lobbies update all the time.
+ * "OPEN GAMES · 3" above "RUNNING · 12", eg the games of the lobby. A list of several sections has
+ * a bar above it with a search and one filter per section, and one to hide the entries that need a
+ * password while there are any. The selected entry stays selected when the entries change, as
+ * lobbies update all the time.
  */
 @Slf4j
 public final class CardList extends JPanel {

@@ -101,6 +101,18 @@ public abstract class ClientSetting<T> implements GameSetting<T> {
       new ProtectedStringClientSetting("LOBBY_LOGIN_NAME");
   public static final ClientSetting<char[]> lobbySavedPassword =
       new ProtectedStringClientSetting("LOBBY_LOGIN_SAVED_PASSWORD");
+
+  /**
+   * The sign-in on the TripleA Mobile server for cross-platform play, encrypted: the server's
+   * address and the refresh token, so that the player need not log in again.
+   */
+  public static final ClientSetting<char[]> crossplaySignIn =
+      new ProtectedStringClientSetting("CROSSPLAY_SIGN_IN");
+
+  /** The cross-platform games the player archived on this computer. */
+  public static final ClientSetting<String> crossplayArchive =
+      new StringClientSetting("CROSSPLAY_ARCHIVE");
+
   public static final BooleanClientSetting lockMap = new BooleanClientSetting("LOCK_MAP");
   public static final BooleanClientSetting loginAnonymously =
       new BooleanClientSetting("LOGIN_ANONYMOUSLY", true);

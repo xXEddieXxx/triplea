@@ -15,7 +15,9 @@ Central factory — wraps `Feign.builder()` with project-wide defaults:
 - **Timeouts**: 5 s connect, 20 s read (`DEFAULT_CONNECT_TIMEOUT_MS`,
   `DEFAULT_READ_TIME_OUT_MS`).
 - **Retry**: up to 3 attempts with 100 ms initial interval, 1 s max
-  (`Retryer.Default`).
+  (`Retryer.Default`), whatever the request's method. `newClientWithoutRetries`
+  builds a client that does not send a failed request again, for a server whose
+  requests are not safe to repeat (the cross-platform client of `game-headed`).
 - **Headers**: every request gets `Content-Type: application/json` and
   `Accept: application/json`. Callers can pass additional headers via the
   `Map<String, String>` constructor parameter.
@@ -64,8 +66,10 @@ Has a static `SUCCESS` singleton for the common case.
 
 - **Gson everywhere** — both encoder and decoder use Gson, not Jackson. The
   custom `Instant` format (`epoch.nano`) must be matched by the server side.
-- **No per-client customization of timeouts or retry** — all clients share the
-  same defaults. To change behavior, modify `HttpClient` (affects everything).
+- **No per-client customization of timeouts** — all clients share the same
+  defaults; of the retries a client can only choose none
+  (`newClientWithoutRetries`). To change behavior, modify `HttpClient` (affects
+  everything).
 - **Feign interfaces live outside this module** — this module only provides the
   builder; the annotated interfaces are in `http-clients/` and `game-app/`.
 

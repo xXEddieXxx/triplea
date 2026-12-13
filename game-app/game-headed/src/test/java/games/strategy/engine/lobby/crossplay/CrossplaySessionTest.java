@@ -13,10 +13,14 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Game;
+import games.strategy.engine.lobby.crossplay.CrossplayClient.Profile;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat;
 import java.net.URI;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,27 +98,82 @@ final class CrossplaySessionTest {
     assertThat(lobby)
         .as("the access token lasts minutes only, the player stays signed in for weeks")
         .containsExactly(
-            new Game(
-                "g1",
-                "big_world",
-                "Big World",
-                "lobby",
-                List.of(new Seat("Russians", "OPEN", null, false, false, null, false)),
-                0,
-                null,
-                null,
-                null,
-                null,
-                false,
-                null,
-                null));
+            Game.builder()
+                .id("g1")
+                .mapName("big_world")
+                .gameName("Big World")
+                .status("lobby")
+                .seats(List.of(Seat.builder().nation("Russians").kind("OPEN").build()))
+                .build());
+  }
+
+  @DisplayName("Requests that find the token expired at the same time trade it in once")
+  @Test
+  void tradesTokenOnce() {
+    server.stubFor(
+        get(urlEqualTo("/lobby"))
+            .withHeader(AUTHORIZATION, equalTo("Bearer a1"))
+            // long enough for all requests to be on their way with the old token
+            .willReturn(aResponse().withStatus(401).withFixedDelay(300)));
+    server.stubFor(post(urlEqualTo("/auth/refresh")).willReturn(okJson(NEXT_TOKENS)));
+    server.stubFor(
+        get(urlEqualTo("/lobby"))
+            .withHeader(AUTHORIZATION, equalTo("Bearer a2"))
+            .willReturn(okJson("[]")));
+    final CrossplaySession session = CrossplaySession.login(client, "alice", "secret");
+
+    final List<CompletableFuture<List<Game>>> requests =
+        Stream.generate(() -> CompletableFuture.supplyAsync(session::lobby)).limit(4).toList();
+
+    assertThat(requests)
+        .as("all of them get their answer with the new token")
+        .allSatisfy(request -> assertThat(request.join()).isEmpty());
+    server.verify(1, postRequestedFor(urlEqualTo("/auth/refresh")));
+  }
+
+  @DisplayName("A request whose answer is lost is not sent again")
+  @Test
+  void sendsRequestOnce() {
+    server.stubFor(
+        post(urlEqualTo("/auth/login"))
+            .atPriority(1)
+            .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+    final Throwable error = catchThrowable(() -> CrossplaySession.login(client, "alice", "secret"));
+
+    assertThat(CrossplaySession.describe(error))
+        .as("the player decides whether to try again: a second request could eg make two games")
+        .isEqualTo("The server cannot be reached.");
+    server.verify(1, postRequestedFor(urlEqualTo("/auth/login")));
+  }
+
+  @DisplayName("A request of a feature goes through the session, which adds the token")
+  @Test
+  void callAddsToken() {
+    server.stubFor(
+        get(urlEqualTo("/users/bob/profile"))
+            .withHeader(AUTHORIZATION, equalTo("Bearer a1"))
+            .willReturn(
+                okJson(
+                    "{\"username\":\"bob\",\"icon\":\"flag:Germans\",\"status\":\"hi\","
+                        + "\"stats\":{\"played\":2,\"won\":1,\"lost\":1,\"winRate\":0.5}}")));
+    final CrossplaySession session = CrossplaySession.login(client, "alice", "secret");
+
+    final Profile profile = session.call((api, token) -> api.profile(token, "bob"));
+
+    assertThat(List.of(profile.icon(), profile.stats().won(), profile.ratingOrStart()))
+        .as("a rating the server leaves out is the one every player starts with")
+        .containsExactly("flag:Germans", 1, 1200);
   }
 
   @DisplayName("When the server no longer knows the sign-in, the player is signed out")
   @Test
   void signedOutWhenRefreshIsRefused() {
     server.stubFor(get(urlEqualTo("/games")).willReturn(aResponse().withStatus(401)));
-    server.stubFor(post(urlEqualTo("/auth/refresh")).willReturn(aResponse().withStatus(401)));
+    server.stubFor(
+        post(urlEqualTo("/auth/refresh"))
+            .willReturn(
+                aResponse().withStatus(401).withBody("{\"error\":\"Invalid refresh token\"}")));
     final CrossplaySession session = CrossplaySession.login(client, "alice", "secret");
 
     final Throwable error = catchThrowable(session::games);
@@ -122,6 +181,9 @@ final class CrossplaySessionTest {
     assertThat(CrossplaySession.isSignedOut(error))
         .as("a refresh token is used up, eg by a sign-in elsewhere, or too old")
         .isTrue();
+    assertThat(CrossplaySession.describe(error))
+        .as("the server's words about tokens are not for players")
+        .isEqualTo(CrossplaySession.SIGNED_OUT);
   }
 
   @DisplayName("Signing out tells the server which sign-in is over")
@@ -148,14 +210,18 @@ final class CrossplaySessionTest {
     server.stubFor(
         post(urlEqualTo("/auth/login"))
             .withRequestBody(equalToJson("{\"username\":\"alice\",\"password\":\"wrong\"}"))
-            .willReturn(aResponse().withStatus(401)));
+            .willReturn(
+                aResponse()
+                    .withStatus(401)
+                    .withBody("{\"error\":\"Wrong username or password\"}")));
 
     final Throwable refused = catchThrowable(() -> CrossplaySession.login(client, "bob", "x"));
     final Throwable wrong = catchThrowable(() -> CrossplaySession.login(client, "alice", "wrong"));
 
-    assertThat(List.of(CrossplaySession.describe(refused), CrossplaySession.describe(wrong)))
-        .as("the server says nothing about a wrong password, so that is told in our words")
-        .containsExactly("Username not allowed", "Wrong username or password.");
+    assertThat(
+            List.of(CrossplaySession.describeLogin(refused), CrossplaySession.describeLogin(wrong)))
+        .as("the words of a 401 do not arrive, so that one is told in our own")
+        .containsExactly("Username not allowed", CrossplaySession.WRONG_LOGIN);
     assertThat(CrossplaySession.describe(new IllegalStateException("no network")))
         .as("anything else is a problem of the connection for the player")
         .isEqualTo("The server cannot be reached.");

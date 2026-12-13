@@ -48,11 +48,26 @@ public class HttpClient<ClientTypeT> implements Supplier<ClientTypeT> {
   private final Class<ClientTypeT> classType;
   private final URI hostUri;
   private final Map<String, String> headers;
+  private final Retryer retryer;
 
   public HttpClient(Class<ClientTypeT> classType, URI hostUri, Map<String, String> headers) {
+    this(classType, hostUri, headers, new Retryer.Default(100, SECONDS.toMillis(1), maxAttempts));
+  }
+
+  private HttpClient(
+      Class<ClientTypeT> classType, URI hostUri, Map<String, String> headers, Retryer retryer) {
     this.classType = classType;
     this.hostUri = hostUri;
     this.headers = headers;
+    this.retryer = retryer;
+  }
+
+  /**
+   * A client that does not send a failed request again. For a server whose requests are not safe to
+   * repeat when the answer is lost, eg one that creates something with each POST.
+   */
+  public static <T> T newClientWithoutRetries(Class<T> t, URI uri) {
+    return new HttpClient<>(t, uri, Map.of(), Retryer.NEVER_RETRY).get();
   }
 
   public static <T> T newClient(Class<T> t, URI uri) {
@@ -78,7 +93,7 @@ public class HttpClient<ClientTypeT> implements Supplier<ClientTypeT> {
               requestTemplate.header("Accept", "application/json");
             })
         .errorDecoder(FeignException::errorStatus)
-        .retryer(new Retryer.Default(100, SECONDS.toMillis(1), maxAttempts))
+        .retryer(retryer)
         .logger(
             new Logger() {
               @Override

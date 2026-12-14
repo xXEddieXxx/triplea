@@ -31,8 +31,6 @@ public final class TripleAMenuBar {
   @Getter
   public enum Mnemonic {
     FILE(Hotkey.FILE_MENU.getKey()),
-    // shortcut: kept only for the unused ViewMenu.java, until that file is deleted
-    VIEW(KeyCode.V),
     STATISTICS(Hotkey.STATISTICS_MENU.getKey()),
     EXPORT(KeyCode.E),
     LOBBY(KeyCode.L),

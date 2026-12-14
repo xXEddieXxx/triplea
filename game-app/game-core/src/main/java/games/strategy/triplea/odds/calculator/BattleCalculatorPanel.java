@@ -9,6 +9,7 @@ import games.strategy.engine.data.MutableProperty;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.ui.background.WaitDialog;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.Matches;
@@ -25,9 +26,9 @@ import games.strategy.triplea.util.TuvUtils;
 import games.strategy.ui.Util;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.event.WindowEvent;
 import java.text.DecimalFormat;
@@ -39,10 +40,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
+import javax.swing.Box;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -50,16 +52,18 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
-import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NonNls;
 import org.triplea.java.ThreadRunner;
 import org.triplea.java.collections.CollectionUtils;
+import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.IntTextField;
 import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
@@ -70,6 +74,11 @@ import org.triplea.swing.jpanel.GridBagConstraintsFill;
 class BattleCalculatorPanel extends JPanel {
   private static final long serialVersionUID = -3559687618320469183L;
   private static final @NonNls String NO_EFFECTS = "*None*";
+  // space between groups of controls, and the smaller one between the controls of a group
+  private static final int GAP = 8;
+  private static final int SMALL_GAP = 6;
+  // a result as wide as the usual ones get, eg units left "12.34 / 120" or a TUV swing "-1234.56"
+  private static final @NonNls String WIDE_RESULT = "-888.88 / 888";
   private final JLabel attackerWin = new JLabel();
   private final JLabel defenderWin = new JLabel();
   private final JLabel draw = new JLabel();
@@ -137,8 +146,7 @@ class BattleCalculatorPanel extends JPanel {
         territoryEffectsJList = new JList<>(SwingComponents.newListModel(effectNames));
         territoryEffectsJList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         territoryEffectsJList.setLayoutOrientation(JList.VERTICAL);
-        // equal to the amount of space left (number of remaining items on the right)
-        territoryEffectsJList.setVisibleRowCount(4);
+        territoryEffectsJList.setVisibleRowCount(3);
         if (battleSiteTerritory != null) {
           final Collection<TerritoryEffect> currentEffects =
               TerritoryEffectHelper.getEffects(battleSiteTerritory);
@@ -207,171 +215,41 @@ class BattleCalculatorPanel extends JPanel {
         "Totals do not include AA guns and other infrastructure, and does not "
             + "include Bombarding sea units for land battles.");
 
-    setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-    final JPanel main = new JPanel();
-    main.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
-    main.setLayout(new BorderLayout());
-    add(main);
+    // compact: the unit lists scroll inside, the dialog fits a game window that is not maximized
+    setLayout(new BorderLayout(GAP * 2, GAP));
+    setBorder(BorderFactory.createEmptyBorder(GAP, GAP * 2, GAP * 2, GAP * 2));
+    final JPanel sides = new JPanel(new GridLayout(1, 2, GAP * 2, 0));
+    sides.add(
+        newSidePanel(
+            "Attacker",
+            attackerCombo,
+            attackingUnitsPanel,
+            this::getAttacker,
+            List.of(
+                attackerUnitsTotalNumber,
+                attackerUnitsTotalTuv,
+                attackerUnitsTotalHitPoints,
+                attackerUnitsTotalPower)));
+    sides.add(
+        newSidePanel(
+            "Defender",
+            defenderCombo,
+            defendingUnitsPanel,
+            this::getDefender,
+            List.of(
+                defenderUnitsTotalNumber,
+                defenderUnitsTotalTuv,
+                defenderUnitsTotalHitPoints,
+                defenderUnitsTotalPower)));
+    add(sides, BorderLayout.CENTER);
 
-    final JPanel attackAndDefend = new JPanel();
-    attackAndDefend.setLayout(new GridBagLayout());
-    final int gap = 20;
-    int row0 = 0;
-    GridBagConstraintsBuilder builder0 =
-        new GridBagConstraintsBuilder().gridY(row0++).anchor(GridBagConstraintsAnchor.EAST);
-    attackAndDefend.add(new JLabel("Attacker: "), builder0.gridX(0).insets(0, gap, gap, 0).build());
-    attackAndDefend.add(attackerCombo, builder0.gridX(1).insets(0, 0, gap / 2, gap).build());
-    attackAndDefend.add(new JLabel("Defender: "), builder0.gridX(2).insets(0, gap, gap, 0).build());
-    attackAndDefend.add(defenderCombo, builder0.gridX(3).insets(0, 0, gap / 2, gap).build());
-    attackAndDefend.add(
-        attackerUnitsTotalNumber, builder0.gridY(row0++).gridX(0).insets(0, gap, 0, 0).build());
-    attackAndDefend.add(
-        attackerUnitsTotalTuv, builder0.gridX(1).insets(0, gap / 2, 0, gap * 2).build());
-    attackAndDefend.add(defenderUnitsTotalNumber, builder0.gridX(2).insets(0, gap, 0, 0).build());
-    attackAndDefend.add(
-        defenderUnitsTotalTuv, builder0.gridX(3).insets(0, gap / 2, 0, gap * 2).build());
-    attackAndDefend.add(
-        attackerUnitsTotalHitPoints,
-        builder0.gridY(row0).gridX(0).insets(0, gap, gap / 2, 0).build());
-    attackAndDefend.add(
-        attackerUnitsTotalPower, builder0.gridX(1).insets(0, gap / 2, gap / 2, gap * 2).build());
-    attackAndDefend.add(
-        defenderUnitsTotalHitPoints, builder0.gridX(2).insets(0, gap, gap / 2, 0).build());
-    attackAndDefend.add(
-        defenderUnitsTotalPower, builder0.gridX(3).insets(0, gap / 2, gap / 2, gap * 2).build());
-    final JPanel attackAndDefendAlignLeft = new JPanel();
-    attackAndDefendAlignLeft.setLayout(new BorderLayout());
-    attackAndDefendAlignLeft.add(attackAndDefend, BorderLayout.WEST);
-
-    final JPanel unitPanels = new JPanel();
-    unitPanels.setLayout(new BoxLayout(unitPanels, BoxLayout.X_AXIS));
-    final JScrollPane attackerScroll = new JScrollPane(attackingUnitsPanel);
-    attackerScroll.setBorder(null);
-    attackerScroll.getViewport().setBorder(null);
-    attackerScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-    final JScrollPane defenderScroll = new JScrollPane(defendingUnitsPanel);
-    defenderScroll.setBorder(null);
-    defenderScroll.getViewport().setBorder(null);
-    defenderScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-    unitPanels.add(attackerScroll);
-    unitPanels.add(defenderScroll);
-
-    final JPanel leftPanel = new JPanel();
-    leftPanel.setLayout(new BorderLayout());
-    leftPanel.add(attackAndDefendAlignLeft, BorderLayout.NORTH);
-    leftPanel.add(unitPanels, BorderLayout.CENTER);
-    main.add(leftPanel, BorderLayout.CENTER);
-
-    final JPanel resultsText = new JPanel();
-    resultsText.setLayout(new GridBagLayout());
-    int row1 = 0;
-    GridBagConstraintsBuilder builder1 =
-        new GridBagConstraintsBuilder().anchor(GridBagConstraintsAnchor.EAST);
-    resultsText.add(new JLabel("Attacker Wins:"), builder1.gridY(row1++).build());
-    resultsText.add(new JLabel("Draw:"), builder1.gridY(row1++).build());
-    resultsText.add(new JLabel("Defender Wins:"), builder1.gridY(row1++).build());
-    resultsText.add(
-        new JLabel("Ave. Defender Units Left:"), builder1.gridY(row1++).insets(6, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Units Left If Def Won:"), builder1.gridY(row1++).insets(0, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Ave. Attacker Units Left:"), builder1.gridY(row1++).insets(6, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Units Left If Att Won:"), builder1.gridY(row1++).insets(0, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Average TUV Swing:"), builder1.gridY(row1++).insets(6, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Average Rounds:"), builder1.gridY(row1++).insets(0, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Simulation Count:"), builder1.gridY(row1++).insets(15, 0, 0, 0).build());
-    resultsText.add(new JLabel("Time:"), builder1.gridY(row1++).insets(0, 0, 0, 0).build());
-    GridBagConstraintsBuilder builder2 =
-        new GridBagConstraintsBuilder()
-            .gridWidth(2)
-            .anchor(GridBagConstraintsAnchor.WEST)
-            .fill(GridBagConstraintsFill.BOTH);
-    resultsText.add(
-        calculateButton, builder2.gridY(row1++).gridWidth(2).insets(20, 60, 0, 100).build());
     final JButton clearButton = new JButton("Clear");
-    resultsText.add(clearButton, builder2.gridY(row1++).gridWidth(1).insets(6, 60, 0, 0).build());
-    resultsText.add(new JLabel("Run Count:"), builder1.gridY(row1++).insets(20, 0, 0, 0).build());
-    resultsText.add(
-        new JLabel("Retreat After Round:"), builder1.gridY(row1++).insets(10, 0, 0, 0).build());
-    resultsText.add(new JLabel("Retreat When X Units Left:"), builder1.gridY(row1).build());
-    GridBagConstraintsBuilder builder3 =
-        new GridBagConstraintsBuilder()
-            .gridX(1)
-            .anchor(GridBagConstraintsAnchor.WEST)
-            .insets(0, 10, 0, 0);
-    int row2 = 0;
-    resultsText.add(attackerWin, builder3.gridY(row2++).build());
-    resultsText.add(draw, builder3.gridY(row2++).build());
-    resultsText.add(defenderWin, builder3.gridY(row2++).build());
-    resultsText.add(defenderLeft, builder3.gridY(row2++).build());
-    resultsText.add(defenderLeftWhenDefenderWon, builder3.gridY(row2++).build());
-    resultsText.add(attackerLeft, builder3.gridY(row2++).insets(6, 10, 0, 0).build());
-    resultsText.add(
-        attackerLeftWhenAttackerWon, builder3.gridY(row2++).insets(0, 10, 0, 0).build());
-    resultsText.add(averageChangeInTuv, builder3.gridY(row2++).insets(6, 10, 0, 0).build());
-    resultsText.add(roundsAverage, builder3.gridY(row2++).insets(0, 10, 0, 0).build());
-    resultsText.add(count, builder3.gridY(row2++).insets(15, 10, 0, 0).build());
-    resultsText.add(time, builder3.gridY(row2++).insets(0, 10, 0, 0).build());
+    final JButton swapSidesButton = new JButton("Swap sides");
+    add(newResultsPanel(clearButton, swapSidesButton), BorderLayout.EAST);
 
-    row2++;
-    final JButton swapSidesButton = new JButton("Swap Sides");
-    resultsText.add(
-        swapSidesButton,
-        builder3.gridY(row2++).fill(GridBagConstraintsFill.BOTH).insets(6, 10, 0, 100).build());
-    resultsText.add(
-        numRuns,
-        builder3.gridY(row2++).fill(GridBagConstraintsFill.NONE).insets(20, 10, 0, 0).build());
-    resultsText.add(retreatAfterXRounds, builder3.gridY(row2++).insets(10, 10, 0, 0).build());
-    resultsText.add(retreatAfterXUnitsLeft, builder3.gridY(row2++).build());
-
-    row1 = row2;
-    final JButton orderOfLossesButton = new JButton("Order Of Losses");
-    resultsText.add(
-        orderOfLossesButton, builder1.gridX(0).gridY(row1++).insets(10, 15, 0, 0).build());
-    if (territoryEffectsJList != null) {
-      resultsText.add(
-          new JScrollPane(territoryEffectsJList),
-          builder1
-              .gridY(row1)
-              .gridHeight(territoryEffectsJList.getVisibleRowCount())
-              .fill(GridBagConstraintsFill.BOTH)
-              .build());
-    }
-    resultsText.add(
-        retreatWhenOnlyAirLeftCheckBox,
-        builder1
-            .gridX(1)
-            .gridY(row2++)
-            .gridHeight(1)
-            .anchor(GridBagConstraintsAnchor.WEST)
-            .fill(GridBagConstraintsFill.NONE)
-            .insets(10, 10, 0, 5)
-            .build());
-    resultsText.add(
-        keepOneAttackingLandUnitCheckBox, builder1.gridY(row2++).insets(2, 10, 0, 5).build());
-    resultsText.add(amphibiousCheckBox, builder1.gridY(row2++).build());
-    resultsText.add(landBattleCheckBox, builder1.gridY(row2).build());
-
-    final JPanel resultsPanel = new JPanel();
-    resultsPanel.add(resultsText);
-    resultsPanel.setBorder(BorderFactory.createEmptyBorder());
-    final JScrollPane resultsScroll = new JScrollPane(resultsPanel);
-    resultsScroll.setBorder(BorderFactory.createEmptyBorder());
-    final Dimension resultsScrollDimensions = resultsScroll.getPreferredSize();
-    // add some so that we don't have double scroll bars appear when only one is needed
-    resultsScrollDimensions.width += 22;
-    resultsScroll.setPreferredSize(resultsScrollDimensions);
-    main.add(resultsScroll, BorderLayout.EAST);
-
-    final JPanel buttons = new JPanel();
-    buttons.setLayout(new FlowLayout(FlowLayout.CENTER));
+    final JButton orderOfLossesButton = new JButton("Order of losses");
     final JButton closeButton = new JButton("Close");
-    buttons.add(closeButton);
-    add(buttons);
+    add(newOptionsPanel(orderOfLossesButton, closeButton), BorderLayout.SOUTH);
     defenderCombo.addActionListener(
         e -> {
           setDefendingUnits(
@@ -418,18 +296,17 @@ class BattleCalculatorPanel extends JPanel {
           attackerOrderOfLosses = null;
           defenderOrderOfLosses = null;
           final GamePlayer newAttacker = getDefender();
+          // the whole side changes over, allied nations included
           final List<Unit> newAttackerUnits =
               CollectionUtils.getMatches(
                   defendingUnitsPanel.getUnits(),
-                  Matches.unitIsOwnedBy(getDefender())
-                      .and(
-                          Matches.unitCanBeInBattle(
-                              true,
-                              isLandBattle(),
-                              1,
-                              hasMaxRounds(isLandBattle(), data),
-                              true,
-                              List.of())));
+                  Matches.unitCanBeInBattle(
+                      true,
+                      isLandBattle(),
+                      1,
+                      hasMaxRounds(isLandBattle(), data),
+                      true,
+                      List.of()));
           final GamePlayer newDefender = getAttacker();
           final List<Unit> newDefenderUnits =
               CollectionUtils.getMatches(
@@ -499,6 +376,194 @@ class BattleCalculatorPanel extends JPanel {
             });
     setWidgetActivation();
     revalidate();
+  }
+
+  /** A side: its main nation, a button to add allies, its totals and the units, which scroll. */
+  private JPanel newSidePanel(
+      final String title,
+      final JComboBox<GamePlayer> playerCombo,
+      final PlayerUnitsPanel unitsPanel,
+      final Supplier<GamePlayer> mainPlayer,
+      final List<JLabel> totals) {
+    final JPanel header = new JPanel(new GridBagLayout());
+    header.add(
+        new JLabel(title), new GridBagConstraintsBuilder(0, 0).insets(0, 0, 0, SMALL_GAP).build());
+    header.add(playerCombo, new GridBagConstraintsBuilder(1, 0).insets(0, 0, 0, SMALL_GAP).build());
+    header.add(
+        newAddAllyButton(unitsPanel, mainPlayer),
+        new GridBagConstraintsBuilder(2, 0).weightX(1).build());
+    final JPanel totalsRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+    for (final JLabel total : totals) {
+      total.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, GAP * 2));
+      totalsRow.add(total);
+    }
+    header.add(
+        totalsRow,
+        new GridBagConstraintsBuilder(0, 1).gridWidth(3).insets(SMALL_GAP, 0, 0, 0).build());
+
+    final JScrollPane unitsScroll = new JScrollPane(unitsPanel);
+    unitsScroll.setBorder(BorderFactory.createEmptyBorder());
+    final JPanel side = new JPanel(new BorderLayout(0, GAP));
+    side.add(header, BorderLayout.NORTH);
+    side.add(unitsScroll, BorderLayout.CENTER);
+    return side;
+  }
+
+  /** A small button whose menu adds an allied nation's column to the side. */
+  private JButton newAddAllyButton(
+      final PlayerUnitsPanel unitsPanel, final Supplier<GamePlayer> mainPlayer) {
+    final JButton button = new JButton("Add ally");
+    LookAndFeel.setSmallStyle(button);
+    button.setToolTipText(
+        "<html>Add the units of an allied nation to this side.<br>"
+            + "As in a real battle, allies on the attacking side only fire when the game's option"
+            + " 'Allied Air Independent' is on.</html>");
+    button.addActionListener(
+        e -> {
+          final JPopupMenu menu = new JPopupMenu();
+          for (final GamePlayer ally : alliesOf(mainPlayer.get())) {
+            if (!unitsPanel.getPlayers().contains(ally)) {
+              final JMenuItem item =
+                  new JMenuItem(
+                      ally.getName(),
+                      new ImageIcon(uiContext.getFlagImageFactory().getSmallFlag(ally)));
+              item.addActionListener(event -> unitsPanel.addPlayer(ally));
+              menu.add(item);
+            }
+          }
+          if (menu.getComponentCount() == 0) {
+            final JMenuItem none = new JMenuItem("No other allied nation");
+            none.setEnabled(false);
+            menu.add(none);
+          }
+          menu.show(button, 0, button.getHeight());
+        });
+    return button;
+  }
+
+  /** The other nations allied with {@code player}. */
+  private List<GamePlayer> alliesOf(final GamePlayer player) {
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      return data.getPlayerList().getPlayers().stream()
+          .filter(
+              other ->
+                  !other.equals(player) && data.getRelationshipTracker().isAllied(player, other))
+          .toList();
+    }
+  }
+
+  /** The results with Calculate, Clear and Swap sides below them. */
+  private JPanel newResultsPanel(final JButton clearButton, final JButton swapSidesButton) {
+    final JPanel results = new JPanel(new GridBagLayout());
+    int row = 0;
+    addResultRow(results, row++, "Attacker wins:", attackerWin, 0);
+    addResultRow(results, row++, "Draw:", draw, 2);
+    addResultRow(results, row++, "Defender wins:", defenderWin, 2);
+    addResultRow(results, row++, "Ave. defender units left:", defenderLeft, GAP);
+    addResultRow(results, row++, "Units left if def won:", defenderLeftWhenDefenderWon, 2);
+    addResultRow(results, row++, "Ave. attacker units left:", attackerLeft, GAP);
+    addResultRow(results, row++, "Units left if att won:", attackerLeftWhenAttackerWon, 2);
+    addResultRow(results, row++, "Average TUV swing:", averageChangeInTuv, GAP);
+    addResultRow(results, row++, "Average rounds:", roundsAverage, 2);
+    addResultRow(results, row++, "Simulation count:", count, GAP);
+    addResultRow(results, row++, "Time:", time, 2);
+    // the values' column as wide as a long result, so the columns stay put when results arrive
+    results.add(
+        Box.createHorizontalStrut(time.getFontMetrics(time.getFont()).stringWidth(WIDE_RESULT)),
+        new GridBagConstraintsBuilder(1, row++).build());
+
+    LookAndFeel.setPrimaryButtonStyle(calculateButton);
+    results.add(
+        calculateButton,
+        new GridBagConstraintsBuilder(0, row++)
+            .gridWidth(2)
+            .fill(GridBagConstraintsFill.HORIZONTAL)
+            .insets(GAP * 2, 0, 0, 0)
+            .build());
+    final JPanel smallButtons = new JPanel(new GridLayout(1, 2, SMALL_GAP, 0));
+    LookAndFeel.setSmallStyle(clearButton);
+    LookAndFeel.setSmallStyle(swapSidesButton);
+    smallButtons.add(clearButton);
+    smallButtons.add(swapSidesButton);
+    results.add(
+        smallButtons,
+        new GridBagConstraintsBuilder(0, row++)
+            .gridWidth(2)
+            .fill(GridBagConstraintsFill.HORIZONTAL)
+            .insets(SMALL_GAP, 0, 0, 0)
+            .build());
+    // keeps the rows at the top when the column is taller than they are
+    results.add(new JPanel(), new GridBagConstraintsBuilder(0, row).weightY(1).build());
+    return results;
+  }
+
+  private static void addResultRow(
+      final JPanel panel, final int row, final String text, final JLabel value, final int topGap) {
+    panel.add(
+        new JLabel(text),
+        new GridBagConstraintsBuilder(0, row)
+            .anchor(GridBagConstraintsAnchor.EAST)
+            .insets(topGap, 0, 0, SMALL_GAP)
+            .build());
+    panel.add(
+        value,
+        new GridBagConstraintsBuilder(1, row)
+            .anchor(GridBagConstraintsAnchor.WEST)
+            .insets(topGap, 0, 0, 0)
+            .build());
+  }
+
+  /** The settings of the simulation in two rows across the bottom, Close at the right. */
+  private JPanel newOptionsPanel(final JButton orderOfLossesButton, final JButton closeButton) {
+    final JPanel options = new JPanel(new GridBagLayout());
+    addOption(options, 0, "Run count:", numRuns);
+    addOption(options, 2, "Retreat after round:", retreatAfterXRounds);
+    addOption(options, 4, "Retreat when X units left:", retreatAfterXUnitsLeft);
+    final JPanel checkBoxes = new JPanel(new GridLayout(2, 2, GAP * 2, 0));
+    checkBoxes.add(landBattleCheckBox);
+    checkBoxes.add(amphibiousCheckBox);
+    checkBoxes.add(retreatWhenOnlyAirLeftCheckBox);
+    checkBoxes.add(keepOneAttackingLandUnitCheckBox);
+    options.add(
+        checkBoxes,
+        new GridBagConstraintsBuilder(0, 1).gridWidth(4).insets(SMALL_GAP, 0, 0, 0).build());
+    LookAndFeel.setSmallStyle(orderOfLossesButton);
+    options.add(
+        orderOfLossesButton,
+        new GridBagConstraintsBuilder(4, 1)
+            .gridWidth(2)
+            .anchor(GridBagConstraintsAnchor.NORTHWEST)
+            .insets(SMALL_GAP, GAP * 2, 0, 0)
+            .build());
+    if (territoryEffectsJList != null) {
+      options.add(
+          new JLabel("Territory effects:"),
+          new GridBagConstraintsBuilder(6, 0).insets(0, GAP * 2, 0, 0).build());
+      options.add(
+          new JScrollPane(territoryEffectsJList),
+          new GridBagConstraintsBuilder(6, 1)
+              .fill(GridBagConstraintsFill.BOTH)
+              .insets(SMALL_GAP, GAP * 2, 0, 0)
+              .build());
+    }
+    options.add(
+        closeButton,
+        new GridBagConstraintsBuilder(7, 1)
+            .weightX(1)
+            .anchor(GridBagConstraintsAnchor.SOUTHEAST)
+            .insets(SMALL_GAP, GAP * 2, 0, 0)
+            .build());
+    return options;
+  }
+
+  private static void addOption(
+      final JPanel panel, final int column, final String text, final Component field) {
+    panel.add(
+        new JLabel(text),
+        new GridBagConstraintsBuilder(column, 0)
+            .insets(0, column == 0 ? 0 : GAP * 2, 0, SMALL_GAP)
+            .build());
+    panel.add(field, new GridBagConstraintsBuilder(column + 1, 0).build());
   }
 
   private void setupAttackerAndDefender() {
@@ -692,6 +757,50 @@ class BattleCalculatorPanel extends JPanel {
 
   private static String formatValue(final double value) {
     return new DecimalFormat("#0.##").format(value);
+  }
+
+  /**
+   * Adds the units in {@code territory} that fight for the attacking side, allies included. With no
+   * attackers yet, the attacker becomes the defender's enemy with the most units there.
+   *
+   * @return false when the territory has no such units
+   */
+  boolean addAttackersFrom(final Territory territory) {
+    if (hasAttackingUnits()) {
+      final List<Unit> units = territory.getMatches(Matches.alliedUnit(getAttacker()));
+      addAttackingUnits(units);
+      return !units.isEmpty();
+    }
+    final List<Unit> enemies = territory.getMatches(Matches.enemyUnit(getDefender()));
+    if (enemies.isEmpty()) {
+      return false;
+    }
+    final GamePlayer newAttacker = new IntegerMap<>(enemies, Unit::getOwner).maxKey();
+    setAttackerWithUnits(
+        newAttacker, CollectionUtils.getMatches(enemies, Matches.alliedUnit(newAttacker)));
+    setWidgetActivation();
+    return true;
+  }
+
+  /**
+   * Adds the units in {@code territory} that fight for the defending side, allies included. With no
+   * units on either side yet, the defender becomes an owner of units there.
+   *
+   * @return false when the territory has no such units
+   */
+  boolean addDefendersFrom(final Territory territory) {
+    if (hasAttackingUnits() || hasDefendingUnits()) {
+      final List<Unit> units = territory.getMatches(Matches.alliedUnit(getDefender()));
+      addDefendingUnits(units);
+      return !units.isEmpty();
+    }
+    final Optional<GamePlayer> newDefender =
+        territory.getUnitCollection().stream().map(Unit::getOwner).findAny();
+    newDefender.ifPresent(
+        defender ->
+            setDefenderWithUnits(defender, territory.getMatches(Matches.alliedUnit(defender))));
+    setWidgetActivation();
+    return newDefender.isPresent();
   }
 
   public void setAttackerWithUnits(final GamePlayer attacker, final List<Unit> initialUnits) {

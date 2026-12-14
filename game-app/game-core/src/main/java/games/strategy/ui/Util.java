@@ -2,6 +2,7 @@ package games.strategy.ui;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -9,6 +10,7 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Insets;
 import java.awt.MediaTracker;
 import java.awt.Polygon;
 import java.awt.RenderingHints;
@@ -22,6 +24,8 @@ import lombok.experimental.UtilityClass;
 /** A collection of methods useful for rendering the UI. */
 @UtilityClass
 public final class Util {
+  /** The most of the screen a window that would be larger takes; its content scrolls inside. */
+  private static final double MAX_SHARE_OF_SCREEN = 0.8;
 
   private static final Component component =
       new Component() {
@@ -57,7 +61,23 @@ public final class Util {
   }
 
   /**
-   * Returns the size of the screen associated with the passed window. Note: The returned size is in
+   * Shrinks a packed window larger than most of its screen, eg the unit help of a map with many
+   * units, which is many screens high, so that it shows whole and its content scrolls.
+   */
+  public static void fitOnScreen(final Window window) {
+    window.setSize(fitOnScreen(window.getSize(), getScreenSize(window)));
+  }
+
+  @VisibleForTesting
+  static Dimension fitOnScreen(final Dimension size, final Dimension screen) {
+    return new Dimension(
+        Math.min(size.width, (int) (screen.width * MAX_SHARE_OF_SCREEN)),
+        Math.min(size.height, (int) (screen.height * MAX_SHARE_OF_SCREEN)));
+  }
+
+  /**
+   * Returns the room a window has on the screen associated with the passed window: the screen less
+   * the task bar and docks, so a window of this size shows whole. Note: The returned size is in
    * logical pixels, rather than screen pixels - which is the same unit Swing UI sizes are in.
    */
   public static Dimension getScreenSize(final Window window) {
@@ -67,7 +87,11 @@ public final class Util {
     }
     // Note: The bounds of the graphic config is in logical pixels, which
     // is what we want, unlike gc.getDevice().getDisplayMode().getWidth().
-    return graphicsConfiguration.getBounds().getSize();
+    final Dimension screen = graphicsConfiguration.getBounds().getSize();
+    // eg the Windows task bar, which lay over the bottom of a battle window as high as the screen
+    final Insets bars = Toolkit.getDefaultToolkit().getScreenInsets(graphicsConfiguration);
+    return new Dimension(
+        screen.width - bars.left - bars.right, screen.height - bars.top - bars.bottom);
   }
 
   /**

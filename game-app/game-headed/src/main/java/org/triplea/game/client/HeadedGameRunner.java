@@ -205,14 +205,19 @@ public final class HeadedGameRunner {
     GameShutdownRegistry.runShutdownActions();
     final String startProperty = System.getProperty(TRIPLEA_START, "").toLowerCase(Locale.ROOT);
     if (startProperty.equals(TRIPLEA_START_LOBBY)) {
+      // the sign-in is a page of the main window
+      MainFrame.show();
       SwingUtilities.invokeLater(() -> headedServerSetupModel.login());
     } else if (System.getProperty(TRIPLEA_SERVER, PROPERTY_FALSE).equals(PROPERTY_TRUE)) {
+      // a client of its own for one game of the lobby: it ends instead of showing a main menu
+      headedServerSetupModel.playOneGame(ExitStatus.SUCCESS::exit);
       MainFrame.show();
       gameSelectorModel.loadDefaultGameSameThread();
       final ServerModel serverModel = headedServerSetupModel.showServer();
       MainFrame.addQuitAction(serverModel::cancel);
       System.clearProperty(TRIPLEA_SERVER);
     } else if (System.getProperty(TRIPLEA_CLIENT, PROPERTY_FALSE).equals(PROPERTY_TRUE)) {
+      headedServerSetupModel.playOneGame(ExitStatus.SUCCESS::exit);
       MainFrame.show();
       headedServerSetupModel.showClient();
       System.clearProperty(TRIPLEA_CLIENT);

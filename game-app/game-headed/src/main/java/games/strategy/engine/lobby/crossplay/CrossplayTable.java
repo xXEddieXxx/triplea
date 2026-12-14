@@ -90,11 +90,11 @@ final class CrossplayTable {
       ClientGame game,
       TripleAFrame frame,
       CrossplayAsks asks,
-      TripleADisplay display,
+      CrossplayEvents events,
       long version,
       GameData latest) {
     Board newer(final long newerVersion, final GameData newerSave) {
-      return new Board(game, frame, asks, display, newerVersion, newerSave);
+      return new Board(game, frame, asks, events, newerVersion, newerSave);
     }
   }
 
@@ -193,7 +193,7 @@ final class CrossplayTable {
               game,
               frame,
               new CrossplayAsks(frame, shown, bridge),
-              new TripleADisplay(frame),
+              new CrossplayEvents(frame, new TripleADisplay(frame)),
               save.version(),
               // a copy apart from the shown data: the bridge reads the delegates' state from it
               CrossplaySaves.load(save.bytes()));
@@ -326,6 +326,10 @@ final class CrossplayTable {
       return;
     }
     cancelQuestion();
+    current
+        .events()
+        .showBattleAsked(
+            question.getAsJsonObject("ask"), current.latest(), current.game().getData());
     final long id = question.get("id").getAsLong();
     questions.open(id);
     final Thread thread =
@@ -459,7 +463,7 @@ final class CrossplayTable {
   private void event(final JsonObject event) {
     final Board current = board;
     if (current != null) {
-      CrossplayEvents.show(event, current.frame(), current.display(), current.game().getData());
+      current.events().show(event, current.game().getData());
     }
   }
 

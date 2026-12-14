@@ -10,6 +10,7 @@ import java.awt.Insets;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
+import java.util.Optional;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.BoundedRangeModel;
@@ -35,6 +36,7 @@ import org.triplea.java.StringUtils;
 import org.triplea.sound.ClipPlayer;
 import org.triplea.sound.SoundPath;
 import org.triplea.swing.SwingAction;
+import org.triplea.swing.WindowAttention;
 import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 
@@ -186,6 +188,9 @@ public class ChatMessagePanel extends JPanel implements ChatMessageListener {
     nextMessage.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Message, Enter sends");
     // when enter is pressed, send the message
     setStatus = new JButton(setStatusAction);
+    // short, so that the message field keeps its room in a narrow chat column
+    setStatus.setText("Status…");
+    setStatus.setToolTipText("Set Status Message...");
     LookAndFeel.setBorderlessButtonStyle(setStatus);
     send = new JButton(SwingAction.of("Send", e -> sendMessage()));
     send.setFocusable(false);
@@ -264,6 +269,10 @@ public class ChatMessagePanel extends JPanel implements ChatMessageListener {
                 scrollModel.setValue(scrollModel.getMaximum());
               });
           clipPlayer.play(sound);
+          if (!from.equals(chat.getLocalUserName())) {
+            Optional.ofNullable(SwingUtilities.getWindowAncestor(this))
+                .ifPresent(WindowAttention::request);
+          }
         });
   }
 

@@ -2,6 +2,7 @@ package games.strategy.triplea.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Component;
 import java.util.List;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -110,6 +111,37 @@ final class SelectionComponentFactoryTest {
                 SelectionComponentFactory.sliderStep(3000)))
         .as("zoom by one, pixels by 5, seconds by 10, milliseconds by 50")
         .containsExactly(1, 5, 10, 50);
+  }
+
+  @DisplayName("The forms of Online & multiplayer space their fields alike and are equally wide")
+  @Test
+  void formsHaveOneRhythm() {
+    final JComponent email =
+        SelectionComponentFactory.emailSettings(
+                ClientSetting.emailServerHost,
+                ClientSetting.emailServerPort,
+                ClientSetting.emailServerSecurity,
+                ClientSetting.emailUsername,
+                ClientSetting.emailPassword)
+            .getUiComponent();
+    final JComponent dice =
+        SelectionComponentFactory.diceRollerOverrideSelection().getUiComponent();
+    email.setSize(email.getPreferredSize());
+    email.doLayout();
+
+    final List<Component> parts = List.of(email.getComponents());
+    final Component serverLabel = parts.get(0);
+    final Component serverField = parts.get(1);
+    final Component portLabel = parts.get(2);
+    assertThat(
+            List.of(
+                serverField.getY() - (serverLabel.getY() + serverLabel.getHeight()),
+                portLabel.getY() - (serverField.getY() + serverField.getHeight())))
+        .as("a label sits close above its field, the next label further below it")
+        .containsExactly(SelectionComponentFactory.LABEL_GAP, SelectionComponentFactory.GROUP_GAP);
+    assertThat(List.of(email.getPreferredSize().width, dice.getPreferredSize().width))
+        .as("the forms of a section line up at the right of their rows")
+        .containsOnly(SelectionComponentFactory.FORM_WIDTH);
   }
 
   private static void givenTyped(final JSpinner spinner, final String text) {

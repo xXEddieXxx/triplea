@@ -2,9 +2,9 @@ package games.strategy.triplea.ui.menubar;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.google.common.annotations.VisibleForTesting;
-import games.strategy.engine.framework.system.SystemProperties;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.settings.SettingType;
 import games.strategy.triplea.ui.FindTerritoryAction;
 import games.strategy.triplea.ui.TripleAFrame;
@@ -13,8 +13,6 @@ import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.Serial;
@@ -64,31 +62,31 @@ public final class GameToolBar extends JPanel {
     icons.add(
         newButton(
             Kind.BATTLE_ODDS,
-            "Battle calculator: the odds of a battle"
-                + shortcut(GameMenu.Mnemonic.BATTLE_CALCULATOR.getMnemonicCode()),
+            Hotkey.BATTLE_CALCULATOR.withKeys("Battle calculator: the odds of a battle"),
             () -> BattleCalculatorDialog.show(frame, null, frame.getGame().getData())));
     final FindTerritoryAction findTerritory = new FindTerritoryAction(frame);
     icons.add(
         newButton(
             Kind.FIND,
-            "Find a territory" + shortcut(KeyCode.F),
+            Hotkey.FIND_TERRITORY.withKeys("Find a territory"),
             () -> findTerritory.actionPerformed(null)));
     icons.add(
         newButton(
             Kind.POLITICS,
-            "Politics: the relations between the nations" + shortcut(politicsKey()),
+            Hotkey.POLITICS.withKeys("Politics: the relations between the nations"),
             () -> GameMenu.showPoliticsPanel(frame)));
     icons.add(newEditModeButton(frame.getEditModeButtonModel()));
     icons.add(
         asIcon(
             TripleAMenuBar.statisticsMenu(frame),
             Kind.STATISTICS,
-            "Statistics, dice and exports (Alt+S)"));
+            Hotkey.STATISTICS_MENU.withKeys("Statistics, dice and exports")));
     icons.add(
         asIcon(
             TripleAMenuBar.helpMenu(frame),
             Kind.HELP,
-            "Help: game notes, how to move, the units, the game's options (Alt+H)"));
+            Hotkey.HELP_MENU.withKeys(
+                "Help: game notes, how to move, the units, the game's options")));
 
     addShortcuts(frame, findTerritory);
   }
@@ -104,7 +102,8 @@ public final class GameToolBar extends JPanel {
         asIcon(
             TripleAMenuBar.fileMenu(frame),
             Kind.SAVE,
-            "Save the game" + shortcut(KeyCode.S) + ", post the turn, leave (Alt+F)"));
+            Hotkey.FILE_MENU.withKeys(
+                Hotkey.SAVE.withKeys("Save the game") + ", post the turn, leave")));
     icons.add(
         newButton(
             Kind.SETTINGS,
@@ -117,7 +116,8 @@ public final class GameToolBar extends JPanel {
                     asIcon(
                         network,
                         Kind.NETWORK,
-                        "Network game: the players, boot or ban, the lobby (Alt+N)")));
+                        Hotkey.NETWORK_MENU.withKeys(
+                            "Network game: the players, boot or ban, the lobby"))));
     return icons;
   }
 
@@ -165,9 +165,7 @@ public final class GameToolBar extends JPanel {
     final JToggleButton button = new JToggleButton(new ToolIcon(Kind.EDIT, ICON_SIZE));
     button.setModel(editMode);
     style(
-        button,
-        "Edit mode: change units, owners and money of the game"
-            + shortcut(GameMenu.Mnemonic.ENABLE_EDIT_MODE.getMnemonicCode()));
+        button, Hotkey.EDIT_MODE.withKeys("Edit mode: change units, owners and money of the game"));
     return button;
   }
 
@@ -216,15 +214,20 @@ public final class GameToolBar extends JPanel {
     final JRootPane rootPane = frame.getRootPane();
     addShortcut(
         rootPane,
-        GameMenu.Mnemonic.BATTLE_CALCULATOR.getMnemonicCode(),
+        Hotkey.BATTLE_CALCULATOR.getKey(),
         "battle calculator",
         () -> BattleCalculatorDialog.show(frame, null, frame.getGame().getData()));
-    addShortcut(rootPane, KeyCode.F, "find territory", () -> findTerritory.actionPerformed(null));
-    addShortcut(rootPane, politicsKey(), "politics", () -> GameMenu.showPoliticsPanel(frame));
+    addShortcut(
+        rootPane,
+        Hotkey.FIND_TERRITORY.getKey(),
+        "find territory",
+        () -> findTerritory.actionPerformed(null));
+    addShortcut(
+        rootPane, Hotkey.POLITICS.getKey(), "politics", () -> GameMenu.showPoliticsPanel(frame));
     final ButtonModel editMode = frame.getEditModeButtonModel();
     addShortcut(
         rootPane,
-        GameMenu.Mnemonic.ENABLE_EDIT_MODE.getMnemonicCode(),
+        Hotkey.EDIT_MODE.getKey(),
         "edit mode",
         () -> {
           if (editMode.isEnabled()) {
@@ -233,15 +236,12 @@ public final class GameToolBar extends JPanel {
         });
     addShortcut(
         rootPane,
-        GameMenu.Mnemonic.SHOW_GAME.getMnemonicCode(),
+        Hotkey.SHOW_GAME.getKey(),
         "show game",
         () -> runIfEnabled(frame.getShowGameAction()));
     addShortcut(
         rootPane,
-        (SystemProperties.isMac()
-                ? GameMenu.Mnemonic.SHOW_HISTORY_MAC
-                : GameMenu.Mnemonic.SHOW_HISTORY)
-            .getMnemonicCode(),
+        Hotkey.SHOW_HISTORY.getKey(),
         "show history",
         () -> runIfEnabled(frame.getShowHistoryAction()));
     addLockMapShortcut(rootPane);
@@ -257,11 +257,6 @@ public final class GameToolBar extends JPanel {
     }
   }
 
-  /** On macOS Cmd+W closes a window, so politics is Cmd+O there, as before. */
-  private static KeyCode politicsKey() {
-    return SystemProperties.isMac() ? KeyCode.O : KeyCode.W;
-  }
-
   /**
    * Ctrl+L (Cmd+L on macOS) locks or unlocks the map, as the View menu's Lock Map did before the
    * switch moved to the settings.
@@ -270,7 +265,7 @@ public final class GameToolBar extends JPanel {
   static void addLockMapShortcut(final JRootPane rootPane) {
     addShortcut(
         rootPane,
-        KeyCode.L,
+        Hotkey.LOCK_MAP.getKey(),
         "lock map",
         () -> ClientSetting.lockMap.setValueAndFlush(!ClientSetting.lockMap.getValueOrThrow()));
   }
@@ -296,14 +291,5 @@ public final class GameToolBar extends JPanel {
                 action.run();
               }
             });
-  }
-
-  /** " (Ctrl+S)" for the key with the platform's menu shortcut modifier, eg Cmd on macOS. */
-  private static String shortcut(final KeyCode key) {
-    return " ("
-        + InputEvent.getModifiersExText(Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx())
-        + "+"
-        + KeyEvent.getKeyText(key.getInputEventCode())
-        + ")";
   }
 }

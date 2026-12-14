@@ -1,7 +1,9 @@
 package games.strategy.triplea.ui.menubar;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.settings.MapSetting;
+import games.strategy.triplea.settings.ToggleSwitch;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.UiContext;
 import games.strategy.triplea.ui.UiContext.MapSkin;
@@ -36,7 +38,7 @@ final class MapViewSettings {
     final List<MapSetting> settings = new ArrayList<>();
     settings.add(newZoom(frame.getMapPanel()));
     settings.add(newUnitSize(frame));
-    settings.add(newShowUnits(frame));
+    settings.add(newShowUnits(frame.getUiContext(), frame.getMapPanel()));
     final List<MapSkin> skins =
         frame.getUiContext().getSkins(frame.getGame().getData().getMapName());
     if (ClientSetting.showBetaFeatures.getValueOrThrow() && skins.size() >= 2) {
@@ -116,13 +118,15 @@ final class MapViewSettings {
   }
 
   /** Units hidden for a moment, to see the map below them; every game starts with them shown. */
-  private static MapSetting newShowUnits(final TripleAFrame frame) {
-    final JCheckBox show = new JCheckBox();
-    show.setSelected(frame.getUiContext().getShowUnits());
+  @VisibleForTesting
+  static MapSetting newShowUnits(final UiContext uiContext, final MapPanel map) {
+    // a switch like every other on/off setting of the page
+    final JCheckBox show = new ToggleSwitch();
+    show.setSelected(uiContext.getShowUnits());
     show.addActionListener(
         e -> {
-          frame.getUiContext().setShowUnits(show.isSelected());
-          frame.getMapPanel().resetMap();
+          uiContext.setShowUnits(show.isSelected());
+          map.resetMap();
         });
     return new MapSetting(
         "Show the units",

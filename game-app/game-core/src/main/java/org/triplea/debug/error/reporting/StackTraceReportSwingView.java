@@ -6,10 +6,10 @@ import javax.annotation.Nullable;
 import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import org.triplea.http.client.error.report.ErrorReportClient;
+import org.triplea.swing.HelpHint;
 import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.JFrameBuilder;
 import org.triplea.swing.JLabelBuilder;
@@ -19,10 +19,9 @@ import org.triplea.swing.jpanel.JPanelBuilder;
 class StackTraceReportSwingView implements StackTraceReportView {
 
   private static final String HELP_TEXT =
-      "<html>Any data entered is optional, please use<br/>"
-          + "this form to help TripleA support know<br/>"
-          + "precisely where and how the error occurred.<br/><br/>"
-          + "Uploaded data will be used to create a publicly visible bug report";
+      "Any data entered is optional, please use this form to help TripleA support know precisely"
+          + " where and how the error occurred. Uploaded data will be used to create a publicly"
+          + " visible bug report.";
 
   private final JFrame window =
       JFrameBuilder.builder()
@@ -33,8 +32,7 @@ class StackTraceReportSwingView implements StackTraceReportView {
           .alwaysOnTop()
           .build();
 
-  private final JTextArea userDescriptionField =
-      JTextAreaBuilder.builder().toolTip(HELP_TEXT).build();
+  private final JTextArea userDescriptionField = JTextAreaBuilder.builder().build();
 
   private final JButton submitButton =
       new JButtonBuilder()
@@ -67,16 +65,10 @@ class StackTraceReportSwingView implements StackTraceReportView {
                                         + ErrorReportClient.MAX_REPORTS_PER_DAY
                                         + " error reports per day.<br/>"
                                         + "Please describe the error, where and how it happened:")
-                                .toolTip(HELP_TEXT)
                                 .build())
                         .addEast(
                             new JPanelBuilder()
-                                .add(
-                                    new JButtonBuilder()
-                                        .title("(?)")
-                                        .actionListener(
-                                            () -> JOptionPane.showMessageDialog(window, HELP_TEXT))
-                                        .build())
+                                .add(new HelpHint("Error report", HELP_TEXT))
                                 .build())
                         .build())
                 .addCenter(userDescriptionField)

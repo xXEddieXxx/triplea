@@ -1,8 +1,15 @@
 package games.strategy.engine.framework.startup.ui.posted.game.pbem;
 
+import static games.strategy.engine.framework.startup.ui.posted.game.FormRow.Validity.INVALID;
+import static games.strategy.engine.framework.startup.ui.posted.game.FormRow.Validity.VALID;
+
 import games.strategy.engine.data.properties.GameProperties;
+import games.strategy.engine.framework.lookandfeel.LookAndFeel;
+import games.strategy.engine.framework.startup.ui.posted.game.FormCard;
+import games.strategy.engine.framework.startup.ui.posted.game.FormRow;
 import games.strategy.engine.framework.startup.ui.posted.game.HelpTexts;
 import games.strategy.triplea.settings.ClientSetting;
+import java.awt.BorderLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -12,7 +19,6 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
-import javax.swing.border.TitledBorder;
 import org.triplea.http.client.lobby.LobbyConstants;
 import org.triplea.java.ViewModelListener;
 import org.triplea.swing.DocumentListenerBuilder;
@@ -20,11 +26,13 @@ import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.JCheckBoxBuilder;
 import org.triplea.swing.JComboBoxBuilder;
 import org.triplea.swing.JTextFieldBuilder;
-import org.triplea.swing.SwingComponents;
-import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 import org.triplea.swing.jpanel.JPanelBuilder;
 
-/** An editor for modifying email senders. */
+/**
+ * An editor for modifying email senders, as cards: "Email" (the provider at the top, the account,
+ * Send test email), "Subject and recipients" and "Turn summary options"; the last two show only
+ * while a provider is chosen. A field shows as wrong only after the player edited it.
+ */
 public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorViewModel> {
 
   private static final int FIELD_LENGTH = 20;
@@ -46,11 +54,10 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .build();
 
-  private final JPanel contents =
-      new JPanelBuilder()
-          .border(new TitledBorder("Automatically Send Emails"))
-          .gridBagLayout()
-          .build();
+  private final FormCard emailCard = new FormCard("Email");
+  private final FormCard recipientsCard = new FormCard("Subject and recipients");
+  private final FormCard optionsCard = new FormCard("Turn summary options");
+  private final JPanel contents = FormCard.newColumn(emailCard, recipientsCard, optionsCard);
 
   private final JButton helpButton =
       new JButtonBuilder("Help")
@@ -61,10 +68,9 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
                       new JLabel(viewModel.getEmailHelpText()),
                       "Play By Email Help",
                       JOptionPane.INFORMATION_MESSAGE))
-          .toolTip("Click this button to show help text")
+          .toolTip("How to set up the chosen provider")
           .build();
 
-  private final JLabel smtpServerLabel = new JLabel("SMTP Server");
   private final JTextField smtpServerField =
       JTextFieldBuilder.builder()
           .text(viewModel.getSmtpServer())
@@ -76,8 +82,9 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .columns(FIELD_LENGTH)
           .build();
+  private final FormRow smtpServerRow =
+      new FormRow("SMTP server", smtpServerField, "", "Enter the server's name");
 
-  private final JLabel smtpPortLabel = new JLabel("Port");
   private final JTextField smtpPortField =
       JTextFieldBuilder.builder()
           .text(viewModel.getSmtpPort())
@@ -89,6 +96,8 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .columns(FIELD_LENGTH)
           .build();
+  private final FormRow smtpPortRow =
+      new FormRow("Port", smtpPortField, "", "Enter a port number, eg 587");
 
   private final JCheckBox useTlsCheckBox =
       new JCheckBoxBuilder("Use TLS encryption")
@@ -100,8 +109,8 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
                 }
               })
           .build();
+  private final FormRow useTlsRow = new FormRow("", useTlsCheckBox, "");
 
-  private final JLabel subjectLabel = new JLabel("Subject");
   private final JTextField subjectField =
       JTextFieldBuilder.builder()
           .text(viewModel.getSubject())
@@ -113,8 +122,13 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .columns(FIELD_LENGTH)
           .build();
+  private final FormRow subjectRow =
+      new FormRow(
+          "Subject",
+          subjectField,
+          "Starts the subject of every turn email, eg the game's name",
+          "Enter a subject");
 
-  private final JLabel toAddressLabel = new JLabel("To:");
   private final JTextField toAddressField =
       JTextFieldBuilder.builder()
           .text(viewModel.getToAddress())
@@ -127,8 +141,13 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .columns(FIELD_LENGTH)
           .build();
+  private final FormRow toAddressRow =
+      new FormRow(
+          "To",
+          toAddressField,
+          "The players' addresses, separated by spaces",
+          "Enter valid email addresses, separated by spaces");
 
-  private final JLabel userNameLabel = new JLabel("Email Username:");
   private final JTextField userNameField =
       JTextFieldBuilder.builder()
           .maxLength(LobbyConstants.USERNAME_MAX_LENGTH)
@@ -141,13 +160,17 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
               })
           .columns(FIELD_LENGTH)
           .build();
+  private final FormRow userNameRow =
+      new FormRow(
+          "Username", userNameField, "Mostly your email address", "Enter your email username");
 
-  private final JLabel passwordLabel = new JLabel("Email Password:");
   private final JPasswordField passwordField =
       new JPasswordField(viewModel.getEmailPassword(), FIELD_LENGTH);
+  private final FormRow passwordRow =
+      new FormRow("Password", passwordField, "", "Enter your email password");
 
   private final JCheckBox rememberPassword =
-      new JCheckBoxBuilder("Remember Password")
+      new JCheckBoxBuilder("Remember password")
           .actionListener(viewModel::setRememberPassword)
           .bind(ClientSetting.rememberEmailPassword)
           .build();
@@ -161,9 +184,19 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
                       "Remember Password",
                       JOptionPane.INFORMATION_MESSAGE))
           .build();
+  private final FormRow rememberPasswordRow =
+      new FormRow(
+          "",
+          new JPanelBuilder()
+              .boxLayoutHorizontal()
+              .add(rememberPassword)
+              .addHorizontalStrut(8)
+              .add(rememberPasswordHelpButton)
+              .build(),
+          "");
 
   private final JCheckBox sendEmailAfterCombatMoveCheckBox =
-      new JCheckBoxBuilder("Also Send Email After Combat Move")
+      new JCheckBoxBuilder("Also send an email after the combat move")
           .selected(viewModel.isSendEmailAfterCombatMove())
           .actionListener(
               sendEmailAfterCombatMove -> {
@@ -174,9 +207,10 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
           .build();
 
   private final JButton testEmailButton =
-      new JButtonBuilder("Send Test Email")
+      new JButtonBuilder("Send test email")
           .enabled(viewModel.isTestEmailButtonEnabled())
           .actionListener(viewModel::sendTestEmail)
+          .toolTip("Sends a test email to the recipients with this account")
           .build();
 
   public EmailSenderEditor(final Runnable readyCallback) {
@@ -191,58 +225,26 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
   JPanel build() {
     toggleFieldVisibility();
 
-    int row = 0;
+    LookAndFeel.setBorderlessButtonStyle(helpButton);
+    LookAndFeel.setBorderlessButtonStyle(rememberPasswordHelpButton);
+    final JPanel provider = new JPanel(new BorderLayout(8, 0));
+    provider.setOpaque(false);
+    provider.add(emailProviderSelectionBox, BorderLayout.CENTER);
+    provider.add(helpButton, BorderLayout.EAST);
+    emailCard.addLine("Emails each turn's summary and save game to the other players.");
+    emailCard.addRow(new FormRow("Provider", provider, ""));
+    emailCard.addRow(smtpServerRow);
+    emailCard.addRow(smtpPortRow);
+    emailCard.addRow(useTlsRow);
+    emailCard.addRow(userNameRow);
+    emailCard.addRow(passwordRow);
+    emailCard.addRow(rememberPasswordRow);
+    emailCard.addButtons(testEmailButton);
 
-    row++;
-    contents.add(new JLabel("Email Provider"), new GridBagConstraintsBuilder(0, row).build());
-    contents.add(emailProviderSelectionBox, new GridBagConstraintsBuilder(1, row).build());
-    contents.add(helpButton, new GridBagConstraintsBuilder(2, row).build());
+    recipientsCard.addRow(toAddressRow);
+    recipientsCard.addRow(subjectRow);
 
-    row++;
-    contents.add(smtpServerLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(smtpServerField, new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(smtpPortLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(smtpPortField, new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(useTlsCheckBox, new GridBagConstraintsBuilder(0, row).build());
-
-    row++;
-    contents.add(toAddressLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(toAddressField, new GridBagConstraintsBuilder(1, row).build());
-    contents.add(testEmailButton, new GridBagConstraintsBuilder(2, row).build());
-
-    row++;
-    contents.add(new JPanel(), new GridBagConstraintsBuilder(0, row).gridWidth(2).build());
-
-    row++;
-    contents.add(subjectLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(subjectField, new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(userNameLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(userNameField, new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(passwordLabel, new GridBagConstraintsBuilder(0, row).build());
-    contents.add(passwordField, new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(
-        new JPanelBuilder()
-            .boxLayoutHorizontal()
-            .add(rememberPassword)
-            .add(rememberPasswordHelpButton)
-            .build(),
-        new GridBagConstraintsBuilder(1, row).build());
-
-    row++;
-    contents.add(
-        sendEmailAfterCombatMoveCheckBox,
-        new GridBagConstraintsBuilder(1, row).gridWidth(2).build());
-
+    optionsCard.addRow(new FormRow("", sendEmailAfterCombatMoveCheckBox, ""));
     return contents;
   }
 
@@ -253,25 +255,25 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
         () -> {
           toggleFieldVisibility();
           emailProviderSelectionBox.setSelectedItem(viewModel.getSelectedProvider());
-          SwingComponents.highlightLabelIfNotValid(viewModel.isSmtpServerValid(), smtpServerLabel);
+          smtpServerRow.showValidity(viewModel.isSmtpServerValid() ? VALID : INVALID);
           updateTextFieldIfNeeded(smtpServerField, viewModel.getSmtpServer());
 
-          SwingComponents.highlightLabelIfNotValid(viewModel.isSmtpPortValid(), smtpPortLabel);
+          smtpPortRow.showValidity(viewModel.isSmtpPortValid() ? VALID : INVALID);
           updateTextFieldIfNeeded(smtpPortField, viewModel.getSmtpPort());
           useTlsCheckBox.setSelected(viewModel.isUseTls());
 
-          SwingComponents.highlightLabelIfNotValid(viewModel.isToAddressValid(), toAddressLabel);
+          toAddressRow.showValidity(viewModel.isToAddressValid() ? VALID : INVALID);
           updateTextFieldIfNeeded(toAddressField, viewModel.getToAddress());
 
           testEmailButton.setEnabled(viewModel.isTestEmailButtonEnabled());
 
-          SwingComponents.highlightLabelIfNotValid(viewModel.isSubjectValid(), subjectLabel);
+          subjectRow.showValidity(viewModel.isSubjectValid() ? VALID : INVALID);
           updateTextFieldIfNeeded(subjectField, viewModel.getSubject());
 
-          SwingComponents.highlightLabelIfNotValid(viewModel.isUsernameValid(), userNameLabel);
+          userNameRow.showValidity(viewModel.isUsernameValid() ? VALID : INVALID);
           updateTextFieldIfNeeded(userNameField, viewModel.getEmailUsername());
 
-          SwingComponents.highlightLabelIfNotValid(viewModel.isPasswordValid(), passwordLabel);
+          passwordRow.showValidity(viewModel.isPasswordValid() ? VALID : INVALID);
 
           sendEmailAfterCombatMoveCheckBox.setSelected(viewModel.isSendEmailAfterCombatMove());
           syncToModel = true;
@@ -291,23 +293,15 @@ public class EmailSenderEditor implements ViewModelListener<EmailSenderEditorVie
   }
 
   private void toggleFieldVisibility() {
-    smtpServerLabel.setVisible(viewModel.showServerOptions());
-    smtpServerField.setVisible(viewModel.showServerOptions());
-    smtpPortLabel.setVisible(viewModel.showServerOptions());
-    smtpPortField.setVisible(viewModel.showServerOptions());
-    useTlsCheckBox.setVisible(viewModel.showServerOptions());
+    smtpServerRow.setVisible(viewModel.showServerOptions());
+    smtpPortRow.setVisible(viewModel.showServerOptions());
+    useTlsRow.setVisible(viewModel.showServerOptions());
+    userNameRow.setVisible(viewModel.showEmailOptions());
+    passwordRow.setVisible(viewModel.showEmailOptions());
+    rememberPasswordRow.setVisible(viewModel.showEmailOptions());
     testEmailButton.setVisible(viewModel.showEmailOptions());
-    subjectField.setVisible(viewModel.showEmailOptions());
-    subjectLabel.setVisible(viewModel.showEmailOptions());
-    toAddressLabel.setVisible(viewModel.showEmailOptions());
-    toAddressField.setVisible(viewModel.showEmailOptions());
-    userNameLabel.setVisible(viewModel.showEmailOptions());
-    userNameField.setVisible(viewModel.showEmailOptions());
-    passwordLabel.setVisible(viewModel.showEmailOptions());
-    passwordField.setVisible(viewModel.showEmailOptions());
-    rememberPassword.setVisible(viewModel.showEmailOptions());
-    rememberPasswordHelpButton.setVisible(viewModel.showEmailOptions());
-    sendEmailAfterCombatMoveCheckBox.setVisible(viewModel.showEmailOptions());
+    recipientsCard.setVisible(viewModel.showEmailOptions());
+    optionsCard.setVisible(viewModel.showEmailOptions());
   }
 
   void populateFromGameProperties(final GameProperties properties) {

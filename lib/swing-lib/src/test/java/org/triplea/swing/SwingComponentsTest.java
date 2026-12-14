@@ -2,13 +2,60 @@ package org.triplea.swing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.UIManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 final class SwingComponentsTest {
+  @DisplayName("Message dialogs show the title as title and the message as message")
+  @Test
+  void dialogsKeepTitleAndMessageApart() {
+    final List<String> shown = new ArrayList<>();
+    final SwingComponents.MessageDialogs recorder =
+        (parent, message, title, type) -> shown.add(title + " | " + message + " | " + type);
+    final JPanel parent = new JPanel();
+
+    SwingComponents.show(
+        recorder, parent, "Error Connecting to Host", "Check the port", JOptionPane.ERROR_MESSAGE);
+    SwingComponents.newMessageDialog(recorder, parent, "Map installed");
+
+    assertThat(shown)
+        .as("the long help text was in the title bar, the window said only the title")
+        .containsExactly(
+            "Error Connecting to Host | Check the port | " + JOptionPane.ERROR_MESSAGE,
+            UIManager.getString("OptionPane.messageDialogTitle")
+                + " | Map installed | "
+                + JOptionPane.INFORMATION_MESSAGE);
+  }
+
+  @DisplayName("A dialog with links shows its title as title and the links as its message")
+  @Test
+  void dialogWithLinksKeepsItsTitle() {
+    final List<Object> shown = new ArrayList<>();
+    final SwingComponents.MessageDialogs recorder =
+        (parent, message, title, type) -> shown.addAll(List.of(title, message));
+
+    SwingComponents.showDialogWithLinks(
+        recorder,
+        SwingComponents.DialogWithLinksParams.builder()
+            .title("Report Uploaded Successfully")
+            .dialogText("See <a href='https://example.org'>the report</a>")
+            .build());
+
+    assertThat(shown.get(0))
+        .as("the title went into the body before")
+        .isEqualTo("Report Uploaded Successfully");
+    assertThat(shown.get(1))
+        .as("the panel with the clickable text, not its toString() in the title bar")
+        .isInstanceOf(JPanel.class);
+  }
+
   @DisplayName(
       "A scroll pane over a plain panel scrolls about two text lines per step, not a pixel")
   @Test

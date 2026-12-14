@@ -11,9 +11,9 @@ import games.strategy.engine.framework.map.download.MapBrowserView;
 import games.strategy.engine.framework.startup.ui.posted.game.DiceServerEditor;
 import games.strategy.engine.framework.system.HttpProxy;
 import games.strategy.engine.framework.system.SystemProperties;
+import games.strategy.engine.framework.ui.PageHost;
 import games.strategy.triplea.UrlConstants;
 import games.strategy.triplea.ui.screen.UnitsDrawer;
-import java.awt.Frame;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -372,17 +372,21 @@ public abstract class ClientSetting<T> implements GameSetting<T> {
     listeners.remove(listener);
   }
 
-  public static void showSettingsWindow(final Frame owner) {
-    SettingsWindow.INSTANCE.open(owner);
+  /** Opens the settings as a page of the main window. */
+  public static void showSettingsWindow() {
+    SettingsWindow.INSTANCE.open();
   }
 
   /**
-   * Opens the settings on the section, eg In game from the game window, with the settings of the
-   * game's map at the top of In game, eg its zoom.
+   * Opens the settings as a page of the window, eg of the game on In game, with the settings of the
+   * game's map at the top of In game, eg its zoom; {@code whenClosed} runs once they were left.
    */
-  public static void showSettingsWindow(
-      final Frame owner, final SettingType section, final List<MapSetting> mapSettings) {
-    SettingsWindow.INSTANCE.open(owner, section, mapSettings);
+  public static void showSettingsPage(
+      final PageHost window,
+      final SettingType section,
+      final List<MapSetting> mapSettings,
+      final Runnable whenClosed) {
+    SettingsWindow.INSTANCE.openAsPageOf(window, section, mapSettings, whenClosed);
   }
 
   /** Persists all pending client setting changes to the backing store. */

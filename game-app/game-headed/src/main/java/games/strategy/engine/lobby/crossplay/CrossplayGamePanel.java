@@ -16,10 +16,12 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.Ready;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.SeatUpdate;
 import games.strategy.engine.lobby.crossplay.CrossplayNewGame.SeatChoice;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Column;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Glyph;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Surface;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Tone;
+import games.strategy.engine.lobby.ui.ChatDock;
+import games.strategy.engine.lobby.ui.OnlineUi;
+import games.strategy.engine.lobby.ui.OnlineUi.Column;
+import games.strategy.engine.lobby.ui.OnlineUi.Glyph;
+import games.strategy.engine.lobby.ui.OnlineUi.Surface;
+import games.strategy.engine.lobby.ui.OnlineUi.Tone;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -33,6 +35,8 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.io.Serial;
 import java.nio.file.Path;
@@ -50,9 +54,12 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -68,10 +75,12 @@ import javax.swing.UIManager;
 /**
  * A game of the TripleA Mobile server as a page, laid out as the app's game room: the map's picture
  * with the game's name, its settings in one line, its nations under their alliances with who plays
- * each, and at the bottom what the player can do and the game's chat, folded. While the players
- * gather that is taking and leaving a seat, Ready and, for the creator, who plays a nation and
- * deleting the game; while it runs giving up and ending it by agreement. One request at a time;
- * what the server refuses shows in its words.
+ * each, and at the bottom what the player can do. A wide page has a band at the top with picture,
+ * name, state, settings and actions, and the nations as cards side by side. The game's chat is the
+ * screen's ({@link ChatDock}), opened here for who holds a seat. While the players gather that is
+ * taking and leaving a seat, Ready and, for the creator, who plays a nation and deleting the game;
+ * while it runs giving up and ending it by agreement. One request at a time; what the server
+ * refuses shows in its words.
  */
 final class CrossplayGamePanel extends JPanel {
   @Serial private static final long serialVersionUID = 4406183652208547331L;
@@ -83,6 +92,14 @@ final class CrossplayGamePanel extends JPanel {
   private static final int HERO_HEIGHT = 132;
   private static final int FLAG_SIZE = 36;
   private static final int HOLDER_AVATAR_SIZE = 20;
+
+  /** From this width on the page has the band at the top and the nations side by side. */
+  private static final int BAND_WIDTH = 700;
+
+  /** The room a nation's card takes on a wide page. */
+  private static final int NATION_WIDTH = 300;
+
+  private static final Dimension BAND_PICTURE = new Dimension(260, 160);
 
   /** What answers an open offer to end the game; shown under the offer. */
   private static final Set<GameAction> OFFER_ANSWERS =
@@ -119,9 +136,16 @@ final class CrossplayGamePanel extends JPanel {
   private final transient MapPreviews previews = new MapPreviews(Size.DETAILS);
   private final CrossplayChat chat;
   private final Column body = new Column();
-  private final JScrollPane bodyScroll = CrossplayUi.newScroll(body);
+  private final JScrollPane bodyScroll = OnlineUi.newScroll(body);
   private final Column actions = new Column();
+
+  /** Below the page on a narrow one: the actions, in reach however far the page scrolls. */
+  private final JPanel actionsRoom = new JPanel(new BorderLayout());
+
   private final JTextArea problem = newNote("");
+
+  /** The nations side by side, see {@link #nationColumns}. */
+  private int columns = 1;
 
   /** The buttons that send a request: off while one runs. */
   private final transient List<AbstractButton> requestButtons = new ArrayList<>();
@@ -133,7 +157,7 @@ final class CrossplayGamePanel extends JPanel {
   private boolean busy;
 
   /**
-   * @param chat The game's chat, folded below the actions; only who holds a seat is in it.
+   * @param chat The game's chat, shown by the screen; only who holds a seat is in it.
    * @param changed Runs on the event thread after an action changed a game: read the lists again.
    * @param showProfile Runs with the username of the player whose name was clicked.
    * @param closed Runs when the game is gone, eg the player deleted it.
@@ -161,18 +185,42 @@ final class CrossplayGamePanel extends JPanel {
     this.pictureUrl = pictureUrl;
     this.viewSave = viewSave;
     this.play = play;
-    problem.setForeground(CrossplayUi.lost());
+    problem.setForeground(OnlineUi.lost());
     problem.setVisible(false);
     // a column keeps itself in the middle
-    final JPanel actionsRoom = new JPanel(new BorderLayout());
     actionsRoom.setBorder(BorderFactory.createEmptyBorder(6, 0, 8, 0));
     actionsRoom.add(actions);
-    final JPanel bottom = new JPanel(new BorderLayout());
-    bottom.add(actionsRoom, BorderLayout.CENTER);
-    // the chat across the window's bottom, as on the lists
-    bottom.add(CrossplayUi.newBottomBar(chat), BorderLayout.SOUTH);
     add(bodyScroll, BorderLayout.CENTER);
-    add(bottom, BorderLayout.SOUTH);
+    add(actionsRoom, BorderLayout.SOUTH);
+    addComponentListener(
+        new ComponentAdapter() {
+          @Override
+          public void componentResized(final ComponentEvent e) {
+            final int fitting = nationColumns(getWidth());
+            final Game shown = game;
+            // only a change of the layout builds the page anew
+            if (fitting != columns) {
+              columns = fitting;
+              if (shown != null) {
+                build(shown, bodyScroll.getVerticalScrollBar().getValue());
+              }
+            }
+          }
+        });
+  }
+
+  /**
+   * How many nations stand side by side on a page of this width: one below the other on a narrow
+   * page, which also shows the game's picture, state and actions one below the other; two or three
+   * on a wide one, under a band with all of these.
+   */
+  @VisibleForTesting
+  static int nationColumns(final int width) {
+    return width < BAND_WIDTH ? 1 : Math.clamp((width - 32) / NATION_WIDTH, 2, 3);
+  }
+
+  private boolean isWide() {
+    return columns > 1;
   }
 
   /**
@@ -215,12 +263,21 @@ final class CrossplayGamePanel extends JPanel {
     final String player = session.getUsername();
     requestButtons.clear();
     body.removeAll();
+    actions.removeAll();
     body.addGap(4);
-    body.addRow(new MapHero(shown));
-    showStatus(shown, player);
+    final ActionParts parts = newActionParts(shown, player);
+    if (isWide()) {
+      body.addRow(newBand(shown, player, parts));
+    } else {
+      body.addRow(new MapHero(shown));
+      showStatus(shown, player);
+      parts.offer().forEach(actions::addRow);
+      actions.addRow(problem);
+      actions.addRow(parts.buttons());
+    }
+    actionsRoom.setVisible(!isWide());
     showSeats(shown, player);
     body.addGap(12);
-    showActions(shown, player);
     requestButtons.forEach(button -> button.setEnabled(!busy));
     revalidate();
     repaint();
@@ -233,14 +290,14 @@ final class CrossplayGamePanel extends JPanel {
     final String status = CrossplayCards.statusLine(shown, player);
     if (!status.isEmpty()) {
       body.addGap(8);
-      body.addRow(newLine(CrossplayUi.newPill(status, Tone.QUIET)));
+      body.addRow(newLine(OnlineUi.newPill(status, Tone.QUIET)));
     }
     if (LOBBY.equals(shown.status()) && !shown.isMapReady()) {
       body.addRow(newNote("The server is still downloading the map."));
     }
     if (shown.error() != null) {
       final JTextArea error = newNote(shown.error());
-      error.setForeground(CrossplayUi.lost());
+      error.setForeground(OnlineUi.lost());
       body.addRow(error);
     }
     body.addGap(8);
@@ -286,26 +343,26 @@ final class CrossplayGamePanel extends JPanel {
           case "password" -> Glyph.LOCK;
           default -> Glyph.KEY;
         };
-    final Surface row = Surface.newCard(CrossplayUi.surface());
-    row.add(new JLabel(CrossplayUi.newIcon(glyph, 22)), BorderLayout.WEST);
+    final Surface row = Surface.newCard(OnlineUi.surface());
+    row.add(new JLabel(OnlineUi.newIcon(glyph, 22)), BorderLayout.WEST);
     final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 2));
     texts.setOpaque(false);
     final JLabel title =
-        CrossplayUi.newText(Optional.ofNullable(shown.title()).orElse("Game settings"));
+        OnlineUi.newText(Optional.ofNullable(shown.title()).orElse("Game settings"));
     title.setFont(title.getFont().deriveFont(Font.BOLD));
     texts.add(title);
-    texts.add(CrossplayUi.newQuietText(CrossplayCards.summary(shown)));
+    texts.add(OnlineUi.newQuietText(CrossplayCards.summary(shown)));
     row.add(texts, BorderLayout.CENTER);
     return row;
   }
 
   /** What a link game's player shares, the game and its code, as "Join with code" reads it. */
   private static JComponent newInviteRow(final String invite) {
-    final JLabel code = CrossplayUi.newPill(invite, Tone.QUIET);
-    code.setIcon(CrossplayUi.newIcon(Glyph.KEY, 16));
+    final JLabel code = OnlineUi.newPill(invite, Tone.QUIET);
+    code.setIcon(OnlineUi.newIcon(Glyph.KEY, 16));
     return newLine(
         code,
-        CrossplayUi.newIconButton(
+        OnlineUi.newIconButton(
             Glyph.COPY,
             "Copy invite code",
             () ->
@@ -335,7 +392,7 @@ final class CrossplayGamePanel extends JPanel {
     note.setFont(UIManager.getFont("Label.font"));
     note.setForeground(LookAndFeel.getSecondaryTextColor());
     // a text area knows its height only for a width
-    note.setSize(CrossplayUi.COLUMN_WIDTH, Short.MAX_VALUE);
+    note.setSize(OnlineUi.COLUMN_WIDTH, Short.MAX_VALUE);
     return note;
   }
 
@@ -346,8 +403,7 @@ final class CrossplayGamePanel extends JPanel {
   private void showSeats(final Game shown, final String player) {
     final long taken =
         shown.seats().stream().filter(seat -> !OPEN_SEAT.equals(seat.kind())).count();
-    body.addRow(
-        CrossplayUi.newHeading("Nations · " + taken + "/" + shown.seats().size() + " taken"));
+    body.addRow(OnlineUi.newHeading("Nations · " + taken + "/" + shown.seats().size() + " taken"));
     final Map<String, List<Seat>> alliances =
         shown.seats().stream()
             .filter(seat -> seat.team() != null && !seat.team().equals(seat.nation()))
@@ -357,26 +413,41 @@ final class CrossplayGamePanel extends JPanel {
         (alliance, seats) -> {
           body.addGap(6);
           body.addRow(newAllianceRow(alliance, seats, player));
-          seats.forEach(seat -> body.addRow(newSeatRow(shown, seat, player)));
+          addSeats(shown, seats, player);
         });
     final List<Seat> others =
         shown.seats().stream()
             .filter(seat -> alliances.values().stream().noneMatch(list -> list.contains(seat)))
             .toList();
     if (!alliances.isEmpty() && !others.isEmpty()) {
-      body.addRow(CrossplayUi.newHeading("Other nations"));
+      body.addRow(OnlineUi.newHeading("Other nations"));
     }
-    others.forEach(seat -> body.addRow(newSeatRow(shown, seat, player)));
+    addSeats(shown, others, player);
+  }
+
+  /** One below the other on a narrow page, as cards side by side on a wide one. */
+  private void addSeats(final Game shown, final List<Seat> seats, final String player) {
+    if (!isWide()) {
+      seats.forEach(
+          seat ->
+              body.addRow(newSeatRow(shown, seat, player, UIManager.getColor("Panel.background"))));
+      return;
+    }
+    final JPanel grid = new JPanel(new GridLayout(0, columns, 8, 8));
+    grid.setOpaque(false);
+    seats.forEach(seat -> grid.add(newSeatRow(shown, seat, player, OnlineUi.surface())));
+    body.addGap(6);
+    body.addRow(grid);
   }
 
   private static JComponent newAllianceRow(
       final String alliance, final List<Seat> seats, final String player) {
-    final Surface row = new Surface(new BorderLayout(8, 0), CrossplayUi.surface());
+    final Surface row = new Surface(new BorderLayout(8, 0), OnlineUi.surface());
     row.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
-    final JLabel name = CrossplayUi.newTitle(CrossplayCards.displayName(alliance));
-    name.setForeground(CrossplayUi.highlight());
+    final JLabel name = OnlineUi.newTitle(CrossplayCards.displayName(alliance));
+    name.setForeground(OnlineUi.highlight());
     row.add(name, BorderLayout.WEST);
-    final JLabel holders = CrossplayUi.newQuietText(CrossplayCards.alliance(seats, player));
+    final JLabel holders = OnlineUi.newQuietText(CrossplayCards.alliance(seats, player));
     holders.setHorizontalAlignment(JLabel.TRAILING);
     row.add(holders, BorderLayout.CENTER);
     return row;
@@ -387,17 +458,17 @@ final class CrossplayGamePanel extends JPanel {
    * where the player can do something with it, the arrow; a click on the row offers what can be
    * done.
    */
-  private JComponent newSeatRow(final Game shown, final Seat seat, final String player) {
+  private JComponent newSeatRow(
+      final Game shown, final Seat seat, final String player, final Color color) {
     final JPopupMenu menu = newSeatMenu(shown, seat, player);
-    final Surface row =
-        new Surface(new BorderLayout(12, 0), UIManager.getColor("Panel.background"));
+    final Surface row = new Surface(new BorderLayout(12, 0), color);
     row.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 4));
     row.add(
-        CrossplayUi.centeredVertically(new JLabel(CrossplayIcons.flag(seat.nation(), FLAG_SIZE))),
+        OnlineUi.centeredVertically(new JLabel(CrossplayIcons.flag(seat.nation(), FLAG_SIZE))),
         BorderLayout.WEST);
     final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 2));
     texts.setOpaque(false);
-    texts.add(CrossplayUi.newTitle(CrossplayCards.displayName(seat.nation())));
+    texts.add(OnlineUi.newTitle(CrossplayCards.displayName(seat.nation())));
     texts.add(newHolder(seat, player));
     row.add(texts, BorderLayout.CENTER);
     final JPanel end = newLine();
@@ -405,14 +476,14 @@ final class CrossplayGamePanel extends JPanel {
     if (!status.isEmpty()) {
       final boolean free = OPEN_SEAT.equals(seat.kind());
       final boolean ready = LOBBY.equals(shown.status()) && seat.ready() && !free;
-      final JLabel pill = CrossplayUi.newPill(status, free || ready ? Tone.FREE : Tone.QUIET);
+      final JLabel pill = OnlineUi.newPill(status, free || ready ? Tone.FREE : Tone.QUIET);
       if (free) {
-        pill.setIcon(CrossplayUi.newIcon(Glyph.PLUS, 12));
+        pill.setIcon(OnlineUi.newIcon(Glyph.PLUS, 12));
       }
-      end.add(CrossplayUi.centeredVertically(pill));
+      end.add(OnlineUi.centeredVertically(pill));
     }
     if (menu.getComponentCount() > 0) {
-      end.add(CrossplayUi.centeredVertically(new JLabel(CrossplayUi.newIcon(Glyph.CHEVRON, 20))));
+      end.add(OnlineUi.centeredVertically(new JLabel(OnlineUi.newIcon(Glyph.CHEVRON, 20))));
       row.withAction(
           "Who plays " + CrossplayCards.displayName(seat.nation()),
           () -> {
@@ -428,7 +499,7 @@ final class CrossplayGamePanel extends JPanel {
 
   /** Who plays the seat: a person with a small picture, else who or what does. */
   private JComponent newHolder(final Seat seat, final String player) {
-    final JLabel holder = CrossplayUi.newQuietText(CrossplayCards.holder(seat, player));
+    final JLabel holder = OnlineUi.newQuietText(CrossplayCards.holder(seat, player));
     Optional.ofNullable(seat.username())
         .filter(name -> HUMAN_SEAT.equals(seat.kind()))
         .ifPresent(name -> holder.setIcon(icons.avatar(name, HOLDER_AVATAR_SIZE)));
@@ -612,35 +683,49 @@ final class CrossplayGamePanel extends JPanel {
   }
 
   /**
-   * The buttons at the bottom, as the app's: Delete or Leave beside the wide Ready; in a running
-   * game the answer to an open offer, and the rest behind ⋮.
+   * What the player can do with the game.
+   *
+   * @param offer An open offer to end the game with its answers; empty without one.
+   * @param buttons The buttons; an empty row when there are none.
    */
-  private void showActions(final Game shown, final String player) {
-    actions.removeAll();
+  private record ActionParts(List<JComponent> offer, JComponent buttons) {}
+
+  /**
+   * The buttons, as the app's: Delete or Leave beside the wide Ready; in a running game the answer
+   * to an open offer, and the rest behind ⋮.
+   */
+  private ActionParts newActionParts(final Game shown, final String player) {
     final Set<GameAction> possible = gameActions(shown, player);
+    final List<JComponent> offerRows = new ArrayList<>();
     final EndOffer offer = shown.endOffer();
     if (RUNNING.equals(shown.status()) && offer != null) {
-      actions.addRow(newNote(offerText(offer, player)));
+      offerRows.add(newNote(offerText(offer, player)));
       // the answer right under the offer, apart from Play
       final JPanel answers = new JPanel(new GridLayout(1, 0, 8, 0));
+      answers.setOpaque(false);
       answers.setBorder(BorderFactory.createEmptyBorder(6, 0, 4, 0));
       possible.stream()
           .filter(OFFER_ANSWERS::contains)
           .forEach(action -> answers.add(newGameButton(shown, action)));
       if (answers.getComponentCount() > 0) {
-        actions.addRow(answers);
+        offerRows.add(answers);
       }
     }
-    actions.addRow(problem);
+    return new ActionParts(offerRows, newButtons(shown, player, possible));
+  }
+
+  private JComponent newButtons(
+      final Game shown, final String player, final Set<GameAction> possible) {
+    final JPanel row = new JPanel(new BorderLayout(8, 6));
+    row.setOpaque(false);
     final Optional<JButton> board = newBoardButton(shown, player);
     if (possible.isEmpty() && board.isEmpty()) {
-      actions.revalidate();
-      return;
+      return row;
     }
-    final JPanel row = new JPanel(new BorderLayout(8, 0));
     row.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
     final JPanel left = newLine();
     final JPanel main = new JPanel(new GridLayout(1, 0, 8, 0));
+    main.setOpaque(false);
     // the way onto the board first, as wide as the other main buttons
     board.ifPresent(main::add);
     final JPopupMenu more = new JPopupMenu();
@@ -670,15 +755,82 @@ final class CrossplayGamePanel extends JPanel {
       left.add(leave);
     }
     if (more.getComponentCount() > 0) {
-      final JButton moreButton = CrossplayUi.newIconButton(Glyph.MORE, "More");
+      final JButton moreButton = OnlineUi.newIconButton(Glyph.MORE, "More");
       moreButton.addActionListener(e -> more.show(moreButton, 0, -more.getPreferredSize().height));
       requestButtons.add(moreButton);
       left.add(moreButton);
     }
-    row.add(left, BorderLayout.WEST);
+    // in the band the main buttons stand above the smaller ones
+    row.add(left, isWide() ? BorderLayout.SOUTH : BorderLayout.WEST);
     row.add(main, BorderLayout.CENTER);
-    actions.addRow(row);
-    actions.revalidate();
+    return row;
+  }
+
+  /**
+   * The top of a wide page: the map's picture, beside it the game's name, how it stands, its
+   * settings as chips and the invite code, and at the right what the player can do; an open offer
+   * to end the game across the band below them, highlighted.
+   */
+  private JComponent newBand(final Game shown, final String player, final ActionParts parts) {
+    final Surface band = new Surface(new BorderLayout(16, 10), OnlineUi.surface());
+    band.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+    final JComponent picture =
+        OnlineUi.newMapPicture(previews, pictureUrl.apply(shown), BAND_PICTURE.height);
+    picture.setPreferredSize(BAND_PICTURE);
+    picture.setMinimumSize(BAND_PICTURE);
+    picture.setMaximumSize(BAND_PICTURE);
+    band.add(picture, BorderLayout.WEST);
+
+    final JPanel texts = new JPanel();
+    texts.setLayout(new BoxLayout(texts, BoxLayout.Y_AXIS));
+    texts.setOpaque(false);
+    final JLabel name = OnlineUi.newTitle(CrossplayCards.displayName(shown.gameName()));
+    name.setFont(name.getFont().deriveFont(name.getFont().getSize2D() + 4));
+    final List<JComponent> lines = new ArrayList<>();
+    lines.add(name);
+    final List<JComponent> chips = new ArrayList<>();
+    final String status = CrossplayCards.statusLine(shown, player);
+    if (!status.isEmpty()) {
+      chips.add(
+          OnlineUi.newPill(
+              status, CrossplayCards.isMyTurn(shown, player) ? Tone.STRONG : Tone.QUIET));
+    }
+    final JLabel nations = OnlineUi.newPill(shown.seats().size() + " nations", Tone.QUIET);
+    nations.setIcon(OnlineUi.newIcon(Glyph.FLAG, 14));
+    chips.add(nations);
+    Stream.of(CrossplayCards.summary(shown).split(" · "))
+        .filter(chip -> !chip.isBlank())
+        .forEach(chip -> chips.add(OnlineUi.newPill(chip, Tone.QUIET)));
+    lines.add(newLine(chips.toArray(JComponent[]::new)));
+    Optional.ofNullable(shown.title()).ifPresent(title -> lines.add(OnlineUi.newQuietText(title)));
+    if (LOBBY.equals(shown.status()) && !shown.isMapReady()) {
+      lines.add(OnlineUi.newQuietText("The server is still downloading the map."));
+    }
+    Optional.ofNullable(shown.error()).ifPresent(error -> lines.add(OnlineUi.newErrorText(error)));
+    if (shown.inviteCode() != null) {
+      lines.add(newInviteRow(shown.id() + ":" + shown.inviteCode()));
+    }
+    lines.forEach(
+        line -> {
+          line.setAlignmentX(LEFT_ALIGNMENT);
+          texts.add(line);
+          texts.add(Box.createVerticalStrut(6));
+        });
+    band.add(texts, BorderLayout.CENTER);
+    band.add(OnlineUi.centeredVertically(parts.buttons()), BorderLayout.EAST);
+
+    final JPanel below = new JPanel(new BorderLayout(0, 4));
+    below.setOpaque(false);
+    if (!parts.offer().isEmpty()) {
+      final Surface offer = new Surface(new BorderLayout(0, 4), OnlineUi.primaryContainer());
+      offer.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+      offer.add(parts.offer().get(0), BorderLayout.CENTER);
+      parts.offer().stream().skip(1).forEach(answers -> offer.add(answers, BorderLayout.SOUTH));
+      below.add(offer, BorderLayout.CENTER);
+    }
+    below.add(problem, BorderLayout.SOUTH);
+    band.add(below, BorderLayout.SOUTH);
+    return band;
   }
 
   /**
@@ -783,7 +935,7 @@ final class CrossplayGamePanel extends JPanel {
       LookAndFeel.setPrimaryButtonStyle(button);
     }
     if (action == GameAction.NOT_READY) {
-      button.setIcon(CrossplayUi.newIcon(Glyph.CHECK, 16));
+      button.setIcon(OnlineUi.newIcon(Glyph.CHECK, 16));
       button.setToolTipText("You are ready; click to take it back");
     }
     button.addActionListener(e -> run(shown, action));
@@ -966,7 +1118,7 @@ final class CrossplayGamePanel extends JPanel {
   private void showProblem(final String text) {
     problem.setText(text);
     problem.setVisible(!text.isEmpty());
-    actions.revalidate();
+    revalidate();
   }
 
   /** The map as the page's banner: its preview with the game's name and number of nations. */
@@ -981,10 +1133,10 @@ final class CrossplayGamePanel extends JPanel {
       setOpaque(false);
       setPreferredSize(new Dimension(0, HERO_HEIGHT));
       setBorder(BorderFactory.createEmptyBorder(0, 12, 10, 12));
-      final JLabel name = CrossplayUi.newTitle(CrossplayCards.displayName(shown.gameName()));
+      final JLabel name = OnlineUi.newTitle(CrossplayCards.displayName(shown.gameName()));
       name.setForeground(Color.WHITE);
-      final JLabel nations = CrossplayUi.newPill(String.valueOf(shown.seats().size()), Tone.QUIET);
-      nations.setIcon(CrossplayUi.newIcon(Glyph.FLAG, 14));
+      final JLabel nations = OnlineUi.newPill(String.valueOf(shown.seats().size()), Tone.QUIET);
+      nations.setIcon(OnlineUi.newIcon(Glyph.FLAG, 14));
       nations.setToolTipText(shown.seats().size() + " nations");
       final JPanel line = new JPanel(new BorderLayout(8, 0));
       line.setOpaque(false);
@@ -1002,12 +1154,7 @@ final class CrossplayGamePanel extends JPanel {
         // the map is not installed here: the colors of the page instead of an empty box
         graphics.setPaint(
             new GradientPaint(
-                0,
-                0,
-                CrossplayUi.primaryContainer(),
-                box.width,
-                box.height,
-                CrossplayUi.surface()));
+                0, 0, OnlineUi.primaryContainer(), box.width, box.height, OnlineUi.surface()));
         graphics.fill(new RoundRectangle2D.Float(0, 0, box.width, box.height, ARC, ARC));
       } else {
         MapPreviewBox.paintPreview(graphics, previews, url, box, this::repaint);

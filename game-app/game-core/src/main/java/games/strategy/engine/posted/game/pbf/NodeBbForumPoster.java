@@ -135,7 +135,8 @@ public class NodeBbForumPoster {
     if (!session.isEmpty()) {
       return postWithSession(text, saveGame);
     }
-    try (CloseableHttpClient client = NodeBbHttpClients.builder().bearerToken(token).build()) {
+    try (CloseableHttpClient client =
+        NodeBbHttpClients.builderFor(forumUrl).bearerToken(token).build()) {
       post(client, text, saveGame);
       return CompletableFuture.completedFuture(POSTED);
     } catch (final IOException | IllegalStateException e) {
@@ -148,8 +149,7 @@ public class NodeBbForumPoster {
   /** Answers in the game's thread as the player signed in on the Play by forum page. */
   private CompletableFuture<String> postWithSession(
       final String text, @Nullable final SaveGameParameter saveGame) {
-    // the category matters only to new threads
-    final NodeBbGameThreads forum = NodeBbGameThreads.withSession(forumUrl, 0, session);
+    final NodeBbGameThreads forum = NodeBbGameThreads.withSession(forumUrl, session);
     final GameThread thread = GameThread.of(topicId, "", "");
     try {
       final boolean heldBack =

@@ -146,7 +146,7 @@ public class Chat implements ChatClient {
     return getAnyUserNameFromChatters(userName).map(ChatParticipant::getStatus).orElse("");
   }
 
-  void addChatListener(final ChatPlayerListener listener) {
+  public void addChatListener(final ChatPlayerListener listener) {
     chatPlayerListeners.add(listener);
     updateConnections();
   }
@@ -181,7 +181,7 @@ public class Chat implements ChatClient {
     }
   }
 
-  boolean isIgnored(final UserName userName) {
+  public boolean isIgnored(final UserName userName) {
     return ignoreList.contains(userName);
   }
 

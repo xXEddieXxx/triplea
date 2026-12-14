@@ -1,5 +1,15 @@
 package games.strategy.engine.framework.startup.ui.posted.game;
 
+import com.google.common.annotations.VisibleForTesting;
+import games.strategy.ui.Util;
+import java.awt.Component;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JScrollPane;
+import javax.swing.ScrollPaneConstants;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -9,39 +19,73 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public class HelpTexts {
 
-  public static final String TRIPLEA_FORUM =
-      "<html><p style='width: 400px;'>"
-          + "Posts every turn to forums.triplea-game.org, as you.<br/>"
-          + "1. Sign in once on Multiplayer &gt; Play by forum.<br/>"
-          + "2. Start a new thread for the game: TripleA starts it in the Play by Forum "
-          + "category https://forums.triplea-game.org/category/45/ when the game starts. Or use "
-          + "an existing thread: paste its address, eg "
-          + "https://forums.triplea-game.org/topic/24/my-game, or type its number (24).<br/>"
-          + "3. At the end of your turn, TripleA posts the summary and the save game there.<br/>"
-          + "<i>Note:</i> The forum shows the threads and posts of new members once a "
-          + "moderator approved them. Your sign-in is not part of the save game; it is stored "
-          + "encrypted on this computer."
-          + "</p></html>";
-  public static final String AXIS_AND_ALLIES_DOT_ORG_FORUM =
-      "<html><p style='width: 400px;'>"
-          + "Posts to www.AxisAndAllies.org<br/>"
-          + "This poster is build for PBEM games via AxisAndAllies.org. Instructions:"
-          + "<br/>"
-          + "Sign in on Multiplayer &gt; Play by forum, or enter your login here.<br/>"
-          + "Create a new Forum post in the Play Boardgames section "
-          + "http://www.axisandallies.org/forums/index.php?board=40.0<br/>"
-          + "Paste its address from the address bar of your browser into the thread field, "
-          + "or type its topic number.<br/>"
-          + "Without signing in, put your username and password for the AxisAndAllies.org "
-          + "forum into the username and password fields<br/>"
-          + "Click the Test Post button, to check that TripleA can reply to your forum "
-          + "post<br/>"
-          + "<i>Note:</i> Your AxisAndAllies.org username and password are not stored as part "
-          + "of the save game, but they are stored encrypted in the local file system "
-          + "if you select the option to remember your credentials. You may have to "
-          + "enter your username and password again if you open the save game on "
-          + "another computer."
-          + "</p></html>";
+  /** How play by forum works: the idea, then short steps, as one HTML text. */
+  private static final String PLAY_BY_FORUM =
+      """
+      <html><head><style>
+      body { width: 440px; }
+      p { margin-top: 0; margin-bottom: 8px; }
+      h3 { margin-top: 10px; margin-bottom: 4px; }
+      ol, ul { margin-top: 0; margin-bottom: 8px; margin-left: 20px; }
+      li { margin-bottom: 3px; }
+      </style></head><body>
+      <p>A game runs in a forum thread. Each turn is one post with a short summary and the save
+      game. Everyone plays when they have time.</p>
+      <h3>Start a game</h3>
+      <ol>
+      <li>On Multiplayer &gt; Play by forum, choose the forum and sign in on its own page.</li>
+      <li>Click New game, choose the map and who plays which nation.</li>
+      <li>Click Start Game: TripleA starts the game's thread and posts your first turn.</li>
+      </ol>
+      <h3>Play a turn</h3>
+      <ol>
+      <li>When it is your turn, open the newest save of the game from My games.</li>
+      <li>Play your turn.</li>
+      <li>At its end TripleA posts the summary and the save to the thread.</li>
+      </ol>
+      <h3>Good to know</h3>
+      <ul>
+      <li>Browse games lists the forum's games to join or watch.</li>
+      <li>In a thread without a save, "Start the game in this thread" sets up its game.</li>
+      <li>Answers in the thread can mention players with @, and have pictures and a save.</li>
+      <li>The dice server rolls the dice and mails every roll to both players. Register your
+      email there once.</li>
+      <li>TripleA keeps the forum's sign-in, encrypted, never your password.</li>
+      <li>A forum shows the threads of new members once a moderator approved them.</li>
+      <li>While you are signed in, TripleA looks for your turns every 30 minutes.</li>
+      <li>Players of TripleA Mobile can play the same games.</li>
+      </ul>
+      </body></html>""";
+
+  /**
+   * Shows how play by forum works in a dialog over the parent; on a low screen the dialog fits it
+   * and its text scrolls.
+   */
+  public static void showPlayByForumHelp(final Component parent) {
+    final JComponent help = newPlayByForumHelp();
+    // room for the scroll bar, which shows only where the dialog is lower than the text
+    help.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 16));
+    final JScrollPane text = new JScrollPane(help);
+    text.setBorder(BorderFactory.createEmptyBorder());
+    text.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    final JDialog dialog =
+        new JOptionPane(text, JOptionPane.PLAIN_MESSAGE)
+            .createDialog(parent, "How play by forum works");
+    Util.fitOnScreen(dialog);
+    dialog.setLocationRelativeTo(parent);
+    dialog.setVisible(true);
+    dialog.dispose();
+  }
+
+  /**
+   * How play by forum works: a label that renders the HTML. A text with line breaks as the message
+   * of a {@link JOptionPane} would show one label per line, the tags as text.
+   */
+  @VisibleForTesting
+  static JComponent newPlayByForumHelp() {
+    return new JLabel(PLAY_BY_FORUM);
+  }
+
   public static final String SMTP_DISABLED =
       "<html><p style='width: 400px;'>"
           + "Email sender<br/>"

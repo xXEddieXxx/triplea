@@ -3,7 +3,6 @@ package tools.map.making.ui;
 import games.strategy.triplea.UrlConstants;
 import games.strategy.triplea.image.UnitImageFactory;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.nio.file.Files;
@@ -123,11 +122,9 @@ public class MapPropertiesPanel {
 
   private static void addInputFieldToPanel(
       JPanel panel, String label, String tooltip, String text, ToolArguments toolsArgument) {
-    final JTextField toolsArgumentText = new JTextField(text);
-    Dimension fieldDimension = new Dimension(45, 20);
-    toolsArgumentText.setPreferredSize(fieldDimension);
-    toolsArgumentText.setMinimumSize(fieldDimension);
-    toolsArgumentText.setMaximumSize(fieldDimension);
+    // sized by its font, not in pixels, so larger text still fits
+    final JTextField toolsArgumentText = new JTextField(text, 6);
+    toolsArgumentText.setMaximumSize(toolsArgumentText.getPreferredSize());
     toolsArgumentText.addFocusListener(
         new FocusListener() {
           @Override
@@ -142,11 +139,7 @@ public class MapPropertiesPanel {
           }
         });
     toolsArgumentText.setToolTipText(tooltip);
-    JLabel textFieldLabel = new JLabel(label);
-    Dimension labelDimension = new Dimension(80, 20);
-    textFieldLabel.setPreferredSize(labelDimension);
-    textFieldLabel.setMaximumSize(labelDimension);
-    textFieldLabel.setMinimumSize(labelDimension);
+    final JLabel textFieldLabel = new JLabel(label);
     addBlockToPanel(
         panel,
         new JPanelBuilder()

@@ -150,7 +150,7 @@ final class CrossplayAccount extends JPanel {
                 () ->
                     requestEmail(
                         details, address.getText().strip(), new String(password.getPassword()))),
-            // the code mailed for a new account, or one asked for before this window closed
+            // the code mailed for a new account, or one asked for before this page closed
             CrossplayProfiles.newButton(
                 "I have a code", () -> showCodeEntry(details, "the address you gave"))));
   }

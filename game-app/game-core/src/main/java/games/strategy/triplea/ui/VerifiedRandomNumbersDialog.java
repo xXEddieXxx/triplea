@@ -27,6 +27,7 @@ public class VerifiedRandomNumbersDialog extends JDialog {
     super(JOptionPane.getFrameForComponent(parent), "Verified Random Numbers", false);
     init();
     pack();
+    setLocationRelativeTo(getOwner());
   }
 
   private void init() {

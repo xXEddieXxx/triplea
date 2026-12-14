@@ -2,8 +2,15 @@ package games.strategy.engine.framework.startup.ui.panels.main;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import games.strategy.engine.data.GameData;
+import games.strategy.engine.framework.startup.mc.ClientModel;
+import games.strategy.engine.framework.startup.mc.ServerModel;
+import games.strategy.engine.framework.startup.mc.ServerModel.Hosting;
 import games.strategy.engine.framework.startup.ui.LocalSetupPanel;
 import games.strategy.engine.framework.startup.ui.SetupPanel;
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameSelectorModel;
@@ -15,7 +22,9 @@ import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.xml.TestMapGameData;
 import java.awt.Window;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +42,89 @@ final class HeadedServerSetupModelTest {
   @AfterEach
   void resetClientSettingPreferences() {
     ClientSetting.resetPreferences();
+  }
+
+  @DisplayName("A client started for one game of the lobby ends where it would show the main menu")
+  @Test
+  void oneGameClientEndsInsteadOfMainMenu() {
+    final HeadedServerSetupModel model = new HeadedServerSetupModel(gameSelectorModel);
+    final List<String> done = new ArrayList<>();
+    model.playOneGame(() -> done.add("done"));
+
+    model.showSelectType();
+
+    assertThat(done)
+        .as("a second main menu next to the lobby's window confused the player")
+        .containsExactly("done");
+    assertThat(model.getPanel()).as("no main menu was built").isNull();
+  }
+
+  @DisplayName("A client for one game whose connection failed ends instead of keeping a menu")
+  @Test
+  void oneGameClientEndsWhenConnectionFails() throws Exception {
+    final HeadedServerSetupModel model = new HeadedServerSetupModel(gameSelectorModel);
+    final List<String> done = new ArrayList<>();
+    model.playOneGame(() -> done.add("done"));
+    final ClientModel notConnected = mock(ClientModel.class);
+    when(notConnected.createClientMessenger(any())).thenReturn(false);
+
+    model.showClient(notConnected);
+    SwingUtilities.invokeAndWait(() -> {});
+
+    assertThat(done)
+        .as("the main menu built at the start stayed next to the lobby's window")
+        .containsExactly("done");
+    verify(notConnected).cancel();
+  }
+
+  @DisplayName("A host for one game that could not host says so, then ends instead of a menu")
+  @Test
+  void oneGameHostEndsWhenHostingFails() throws Exception {
+    final HeadedServerSetupModel model = new HeadedServerSetupModel(gameSelectorModel);
+    final List<String> shown = new ArrayList<>();
+    model.playOneGame(() -> shown.add("done"));
+
+    model.showServer(givenServer(Hosting.FAILED), () -> shown.add("not hosted"));
+    SwingUtilities.invokeAndWait(() -> {});
+
+    assertThat(shown)
+        .as("the player reads why before the client ends; no main menu stays")
+        .containsExactly("not hosted", "done");
+  }
+
+  @DisplayName("A host for one game whose player cancelled the host options ends without a message")
+  @Test
+  void oneGameHostEndsQuietlyWhenCancelled() throws Exception {
+    final HeadedServerSetupModel model = new HeadedServerSetupModel(gameSelectorModel);
+    final List<String> shown = new ArrayList<>();
+    model.playOneGame(() -> shown.add("done"));
+
+    model.showServer(givenServer(Hosting.CANCELLED), () -> shown.add("not hosted"));
+    SwingUtilities.invokeAndWait(() -> {});
+
+    assertThat(shown)
+        .as("Cancel is no failure: no message, and no main menu in a one-game client")
+        .containsExactly("done");
+  }
+
+  @DisplayName("Cancelling the host options or a failed hosting keeps the player on the menu")
+  @Test
+  void hostNotOpenedKeepsMenu() throws Exception {
+    final HeadedServerSetupModel model = new HeadedServerSetupModel(gameSelectorModel);
+    final List<String> shown = new ArrayList<>();
+
+    model.showServer(givenServer(Hosting.CANCELLED), () -> shown.add("cancelled"));
+    model.showServer(givenServer(Hosting.FAILED), () -> shown.add("not hosted"));
+    SwingUtilities.invokeAndWait(() -> {});
+
+    assertThat(shown).as("only the failure says why, once").containsExactly("not hosted");
+    assertThat(model.getPanel()).as("the menu Host was chosen on stays, none is built").isNull();
+  }
+
+  private static ServerModel givenServer(final Hosting hosting) {
+    final ServerModel serverModel = mock(ServerModel.class);
+    when(serverModel.initialize()).thenReturn(hosting);
+    return serverModel;
   }
 
   @DisplayName("Continuing an email game opens its own screen, which keeps its email settings")

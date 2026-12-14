@@ -80,6 +80,39 @@ final class SettingsPageTest {
         .doesNotContain("Map zoom");
   }
 
+  @DisplayName("Hotkeys lists the game window's shortcuts with their keys, nothing to reset")
+  @Test
+  void hotkeysListsShortcuts() throws Exception {
+    final SettingsPage page = givenSettingsPage();
+
+    SwingUtilities.invokeAndWait(() -> page.showSection(SettingType.HOTKEYS));
+
+    assertThat(page.getShownSettingTitles())
+        .as("one row per hotkey, the game window's first")
+        .startsWith(Hotkey.SAVE.getAction())
+        .contains(Hotkey.BATTLE_CALCULATOR.getAction(), Hotkey.NEXT_UNITS.getAction())
+        .hasSize(Hotkey.values().length);
+    assertThat(textsOf(page.getComponent()))
+        .as("the keys beside the action, under the group headings")
+        .contains(Hotkey.BATTLE_CALCULATOR.getKeys(), "BATTLE CALCULATOR", "MOVING UNITS");
+    assertThat(buttonOf(page.getComponent(), "Reset Hotkeys to defaults").isEnabled())
+        .as("the hotkeys cannot be changed")
+        .isFalse();
+  }
+
+  @DisplayName("The search finds hotkeys by what they do")
+  @Test
+  void searchFindsHotkeys() throws Exception {
+    final SettingsPage page = givenSettingsPage();
+
+    SwingUtilities.invokeAndWait(() -> page.getSearchField().setText("BATTLE CALCULATOR"));
+
+    assertThat(page.getShownSettingTitles())
+        .as("found in any case, among the settings")
+        .contains("Open the battle calculator")
+        .doesNotContain("Find a territory");
+  }
+
   @DisplayName("A search shows the matching settings of all sections")
   @Test
   void searchFiltersAcrossSections() throws Exception {
@@ -88,13 +121,14 @@ final class SettingsPageTest {
     SwingUtilities.invokeAndWait(() -> page.getSearchField().setText("FORUM"));
 
     assertThat(page.getShownSettingTitles())
-        .as("titles and descriptions, in any case: the proxy is for forum games too")
+        .as("titles and descriptions, in any case: the proxy is for forum games too; hotkeys last")
         .containsExactly(
             "Tell me of my turn in forum games",
             "Network proxy",
             "TripleA forum",
             "Axis & Allies forum",
-            "Dice server");
+            "Dice server",
+            Hotkey.POST_TURN.getAction());
     assertThat(textsOf(page.getComponent())).contains("Search results");
   }
 

@@ -68,7 +68,7 @@ public class MainPanel extends JPanel {
   private final JPanel playersTab = new JPanelBuilder().borderLayout().build();
   private final JSplitPane chatSplit;
   private final JPanel chatPanelHolder = new JPanelBuilder().height(62).borderLayout().build();
-  // the buttons of the current screen, right of the quit button: [Network...] [Start Game]
+  // the buttons of the current screen, at the right of the footer: [Network...] [Start Game]
   private final JPanel screenButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
   private final JPanel footer;
   private SetupPanel gameSetupPanel;
@@ -79,7 +79,6 @@ public class MainPanel extends JPanel {
    * subsequent screens.
    */
   MainPanel(
-      final Runnable quitAction,
       final GameSelectorPanel gameSelectorPanel,
       final Consumer<MainPanel> launchAction,
       @Nullable final ChatModel chatModel,
@@ -121,17 +120,11 @@ public class MainPanel extends JPanel {
       add(mainPanel, BorderLayout.CENTER);
     }
 
-    final JButton quitButton =
-        new JButtonBuilder()
-            .title(I18nEngineFramework.get().getText("startup.MainPanel.btn.Quit.Lbl"))
-            .toolTip(I18nEngineFramework.get().getText("startup.MainPanel.btn.Quit.Tltp"))
-            .actionListener(quitAction)
-            .build();
+    // no Quit here: next to the link back it ended TripleA by mistake; the main menu has it
     footer =
         new JPanelBuilder()
             .border(LookAndFeel.newFooterBorder())
             .borderLayout()
-            .addWest(quitButton)
             .addEast(screenButtons)
             .build();
     add(footer, BorderLayout.SOUTH);
@@ -169,15 +162,13 @@ public class MainPanel extends JPanel {
 
     gameSetupPanelHolder.removeAll();
     setupArea.removeAll();
-    // The main menu (choosing how to play) and the lobby fill the window: they have no game,
-    // nothing to start, and the lobby has a bar of its own. The main menu fits the window without
-    // scroll bars by hiding what does not fit; the lobby scrolls in a very low window.
-    if (panel.isMainMenu()) {
+    // The main menu (choosing how to play) and the online screens (lobby, cross-platform) fill the
+    // window: they have no game, nothing to start, and the online screens have a bar of their own.
+    // They take the window's size, not their own: the main menu hides what does not fit, the
+    // online screens scroll their lists, and their chat stays at the bottom of a window of any
+    // size.
+    if (panel.isFullWindow()) {
       setupArea.add(panel, BorderLayout.CENTER);
-    } else if (panel.isFullWindow()) {
-      // the lobby has no game, so no options either
-      gameSetupPanelHolder.add(panel, BorderLayout.CENTER);
-      setupArea.add(gameSetupPanelScroll, BorderLayout.CENTER);
     } else {
       gameSetupPanelHolder.add(panel, BorderLayout.CENTER);
       playersTab.add(gameSetupPanelScroll, BorderLayout.CENTER);

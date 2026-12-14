@@ -151,6 +151,23 @@ final class CrossplayCardsTest {
             "bob, alice · Classic: Iron Blitz · World War II Classic · Round 3");
   }
 
+  @DisplayName("A game without a name of its own is titled by its scenario as players read it")
+  @Test
+  void readableTitle() {
+    final Game unnamed =
+        Game.builder()
+            .id("g")
+            .mapName("world_war_ii_v3")
+            .gameName("WWII_Oil_and_Snow_April_1941")
+            .status("running")
+            .seats(List.of(ALICE_READY, BOB))
+            .build();
+
+    assertThat(CrossplayCards.title(unnamed))
+        .as("the server's file-like name with spaces, on the board, the chat tab and tool tips")
+        .isEqualTo("WWII Oil and Snow April 1941");
+  }
+
   @DisplayName("Without a visibility a game is one by invite code, the server's default")
   @Test
   void defaultVisibility() {

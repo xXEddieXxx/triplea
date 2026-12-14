@@ -15,8 +15,11 @@ import static org.awaitility.Awaitility.await;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.google.gson.JsonObject;
+import games.strategy.engine.lobby.ui.OnlineUi.Column;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.ContainerAdapter;
+import java.awt.event.ContainerEvent;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -28,7 +31,6 @@ import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPasswordField;
-import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
@@ -89,13 +91,13 @@ final class CrossplayPanelTest {
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
             () ->
-                assertThat(tabTitles())
-                    .as("bob's request counts on the tab, as in the mobile app")
-                    .containsExactly("Games", "Lobby", "Friends  ·  1"));
+                assertThat(labelTexts())
+                    .as("bob's request on top of the right column; two players were active")
+                    .contains("REQUESTS · 1", "RECENTLY ACTIVE · 2"));
     assertThat(buttonTips())
-        .as("the bar shows who is active and the player's picture, whose menu is the account")
-        .contains("Active players", "alice");
-    assertThat(buttonTexts()).as("two players were active").contains("2");
+        .as("the bar shows the player's picture and name, whose menu is the account")
+        .contains("alice");
+    assertThat(buttonTexts()).as("the bar's ways to a game").contains("Join by code", "New game");
     assertThat(labelTexts())
         .as("the server sends the phone no notification while the page is open")
         .anyMatch(text -> text.startsWith("While this page is open you count as online"));
@@ -105,7 +107,7 @@ final class CrossplayPanelTest {
   @Test
   void socketChangesAreRead() throws Exception {
     whenAliceLogsIn();
-    await().atMost(Duration.ofSeconds(10)).until(() -> tabTitles().contains("Friends"));
+    await().atMost(Duration.ofSeconds(10)).until(this::listsShown);
     server.stubFor(
         get(urlEqualTo("/friends"))
             .willReturn(
@@ -121,9 +123,9 @@ final class CrossplayPanelTest {
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
             () ->
-                assertThat(tabTitles())
+                assertThat(labelTexts())
                     .as("not only with the regular reading every 15 seconds")
-                    .contains("Friends  ·  1"));
+                    .contains("REQUESTS · 1"));
     assertThat(labelTexts())
         .as("a reading that works must not take the notice away: the chat stays off")
         .contains(
@@ -136,14 +138,24 @@ final class CrossplayPanelTest {
     // the sign-in reads none, then each reading one request more, each taking a while
     givenFriendsInTurn("[]", requests(1), requests(2), requests(3));
     whenAliceLogsIn();
-    await().atMost(Duration.ofSeconds(10)).until(() -> tabTitles().contains("Friends"));
+    await().atMost(Duration.ofSeconds(10)).until(this::listsShown);
     final List<String> shown = new CopyOnWriteArrayList<>();
+    // the right column is built anew for each reading shown: its heading of the requests tells
     SwingUtilities.invokeAndWait(
         () ->
-            componentsOf(panel, JTabbedPane.class)
-                .findFirst()
-                .orElseThrow()
-                .addPropertyChangeListener("indexForTitle", e -> shown.add(tabTitles().get(2))));
+            componentsOf(panel, Column.class)
+                .forEach(
+                    column ->
+                        column.addContainerListener(
+                            new ContainerAdapter() {
+                              @Override
+                              public void componentAdded(final ContainerEvent e) {
+                                if (e.getChild() instanceof JLabel label
+                                    && label.getText().startsWith("REQUESTS")) {
+                                  shown.add(label.getText());
+                                }
+                              }
+                            })));
 
     // a change while the first reading runs, another while the second runs
     SwingUtilities.invokeAndWait(
@@ -159,11 +171,11 @@ final class CrossplayPanelTest {
 
     await()
         .atMost(Duration.ofSeconds(15))
-        .untilAsserted(() -> assertThat(shown).contains("Friends  ·  3"));
+        .untilAsserted(() -> assertThat(shown).contains("REQUESTS · 3"));
     assertThat(shown)
         .as("the first reading was overtaken and not shown; the second is shown all the same")
-        .doesNotContain("Friends  ·  1")
-        .containsSubsequence("Friends  ·  2", "Friends  ·  3");
+        .doesNotContain("REQUESTS · 1")
+        .containsSubsequence("REQUESTS · 2", "REQUESTS · 3");
   }
 
   /** Each reading of the friends gets the next answer, all but the first slowly. */
@@ -230,7 +242,7 @@ final class CrossplayPanelTest {
         });
 
     whenAliceLogsIn();
-    await().atMost(Duration.ofSeconds(10)).until(() -> tabTitles().contains("Games"));
+    await().atMost(Duration.ofSeconds(10)).until(this::listsShown);
     // the resume fails after the log-in
     await()
         .atMost(Duration.ofSeconds(10))
@@ -276,7 +288,7 @@ final class CrossplayPanelTest {
     assertThat(componentsOf(panel, CrossplaySignIn.class).findFirst().orElseThrow().isVisible())
         .as("the rename form is shown, not \"Signing in…\" for good")
         .isTrue();
-    assertThat(tabTitles()).as("no lists before the new name").isEmpty();
+    assertThat(listsShown()).as("no lists before the new name").isFalse();
   }
 
   @DisplayName("A kept sign-in is resumed without the form, and its new token kept")
@@ -301,9 +313,9 @@ final class CrossplayPanelTest {
         .atMost(Duration.ofSeconds(10))
         .untilAsserted(
             () ->
-                assertThat(tabTitles())
+                assertThat(listsShown())
                     .as("the lists, without a name or a password typed")
-                    .contains("Games"));
+                    .isTrue());
     assertThat(signedIn.refreshToken())
         .as("a refresh token is used up by the trade: the new one is kept")
         .contains("r2");
@@ -346,12 +358,9 @@ final class CrossplayPanelTest {
         });
   }
 
-  private List<String> tabTitles() {
-    // none before the sign-in
-    return componentsOf(panel, JTabbedPane.class)
-        .findFirst()
-        .map(tabs -> IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList())
-        .orElse(List.of());
+  /** The lists are on the screen: the right column names the friends; none before the sign-in. */
+  private boolean listsShown() {
+    return labelTexts().stream().anyMatch(text -> text.startsWith("FRIENDS ·"));
   }
 
   private List<String> labelTexts() {

@@ -108,9 +108,18 @@ public class ServerModel extends Observable implements IConnectionChangeListener
     this.launchAction = launchAction;
   }
 
-  public boolean initialize() {
+  /** How opening the server for a game ended. */
+  public enum Hosting {
+    HOSTED,
+    /** The player cancelled the host options, nothing to tell. */
+    CANCELLED,
+    /** The server could not open, eg its port is in use; the caller tells the player. */
+    FAILED
+  }
+
+  public Hosting initialize() {
     this.gameSelectorModel.addObserver(gameSelectorObserver);
-    return getServerProps().map(this::createServerMessenger).orElse(false);
+    return getServerProps().map(this::createServerMessenger).orElse(Hosting.CANCELLED);
   }
 
   static RemoteName getObserverWaitingToStartName(final INode node) {
@@ -213,7 +222,7 @@ public class ServerModel extends Observable implements IConnectionChangeListener
     return launchAction.getFallbackConnection(this::cancel);
   }
 
-  private boolean createServerMessenger(final ServerConnectionProps props) {
+  private Hosting createServerMessenger(final ServerConnectionProps props) {
     try {
       this.serverMessenger =
           new ServerMessenger(props.getName(), props.getPort(), objectStreamFactory);
@@ -283,9 +292,10 @@ public class ServerModel extends Observable implements IConnectionChangeListener
 
       serverMessenger.setAcceptNewConnections(true);
       gameDataChanged();
-      return true;
+      return Hosting.HOSTED;
     } catch (final BindException e) {
-      log.warn(
+      // info, not a warning dialog: the caller tells the player (Hosting.FAILED)
+      log.info(
 """
 Could not open network port, please close any other TripleA games you are
 hosting or choose a different network port. If that is not the problem
@@ -293,14 +303,14 @@ then check your firewall rules.""",
           e);
       cancel();
     } catch (final IOException e) {
-      log.error("Unable to create server socket.", e);
+      log.info("Unable to create server socket.", e);
       cancel();
       if (GameRunner.headless()) {
-        log.error("Failed to connect to lobby, shutting down.");
+        log.error("Failed to connect to lobby, shutting down.", e);
         ExitStatus.FAILURE.exit();
       }
     }
-    return false;
+    return Hosting.FAILED;
   }
 
   private PlayerListing getPlayerListingInternal() {

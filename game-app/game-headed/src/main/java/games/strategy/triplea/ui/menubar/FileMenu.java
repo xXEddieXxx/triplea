@@ -8,6 +8,7 @@ import games.strategy.engine.framework.startup.ui.panels.main.game.selector.Game
 import games.strategy.engine.framework.system.SystemProperties;
 import games.strategy.engine.posted.game.pbem.PbemMessagePoster;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.MacOsIntegration;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.history.HistoryLog;
@@ -46,16 +47,7 @@ final class FileMenu {
         .addSeparator()
         .addMenuItem(
             new JMenuItemBuilder("Leave Game", Mnemonic.LEAVE.getMnemonicCode())
-                .accelerator(
-                    (isMac
-                        ?
-                        // On Mac OS X, the command-Q is reserved for the Quit action,
-                        // so set the command-W key combo for the Leave Game action
-                        KeyCode.W
-                        :
-                        // On non-Mac operating systems, set the Ctrl-Q key combo for the Leave
-                        // Game
-                        KeyCode.Q))
+                .accelerator(Hotkey.LEAVE.getKey())
                 .actionListener(frame::leaveGame)
                 .build())
         .addMenuItemIf(
@@ -70,7 +62,7 @@ final class FileMenu {
 
   private JMenuItem newSaveMenuItem(final TripleAFrame frame) {
     return new JMenuItemBuilder("Save", Mnemonic.SAVE.getMnemonicCode())
-        .accelerator(KeyCode.S)
+        .accelerator(Hotkey.SAVE.getKey())
         .actionListener(() -> save(frame))
         .build();
   }
@@ -89,7 +81,7 @@ final class FileMenu {
   private JMenuItem addPostPbem(TripleAFrame frame) {
     final GameData gameData = frame.getGame().getData();
     return new JMenuItemBuilder("Post PBEM/PBF Gamesave", Mnemonic.POST_PBEM.getMnemonicCode())
-        .accelerator(KeyCode.M)
+        .accelerator(Hotkey.POST_TURN.getKey())
         .actionListener(
             () -> {
               if (!PbemMessagePoster.gameDataHasPlayByEmailOrForumMessengers(gameData)) {

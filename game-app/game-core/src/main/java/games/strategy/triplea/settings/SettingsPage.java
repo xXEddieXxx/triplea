@@ -5,6 +5,7 @@ import com.formdev.flatlaf.icons.FlatSearchIcon;
 import com.formdev.flatlaf.ui.FlatLineBorder;
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
+import games.strategy.triplea.settings.Hotkey.Group;
 import games.strategy.triplea.settings.SaveFunction.SaveResult;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -20,6 +21,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -71,6 +73,7 @@ final class SettingsPage {
   private final Map<SettingType, JToggleButton> sectionButtons = new EnumMap<>(SettingType.class);
   // the settings of the running game's map, in the order the game gave them, with their rows
   private final Map<MapSetting, JComponent> mapRows = new LinkedHashMap<>();
+  private final Map<Hotkey, JComponent> hotkeyRows = new EnumMap<>(Hotkey.class);
 
   @Getter(onMethod_ = {@VisibleForTesting})
   private final JTextField searchField = new JTextField();
@@ -99,6 +102,7 @@ final class SettingsPage {
         setting ->
             mapRows.put(
                 setting, newRow(setting.title(), setting.description(), setting.control())));
+    Arrays.stream(Hotkey.values()).forEach(hotkey -> hotkeyRows.put(hotkey, newHotkeyRow(hotkey)));
     final JPanel content = new ScrollableJPanel();
     content.setLayout(new GridBagLayout());
     content.setBorder(BorderFactory.createEmptyBorder(32, 48, 40, MARGIN));
@@ -205,6 +209,22 @@ final class SettingsPage {
     return row;
   }
 
+  /** A row of the Hotkeys section: what the shortcut does on the left, its keys on the right. */
+  private static JComponent newHotkeyRow(final Hotkey hotkey) {
+    final JLabel keys = JLabelBuilder.builder().text(hotkey.getKeys()).bold().build();
+    final JLabel action = new JLabel(hotkey.getAction());
+    action.setLabelFor(keys);
+    final JPanel row = new JPanel(new BorderLayout(32, 0));
+    row.setOpaque(false);
+    row.setBorder(
+        BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, LookAndFeel.getSeparatorColor()),
+            BorderFactory.createEmptyBorder(10, 0, 10, 0)));
+    row.add(action, BorderLayout.CENTER);
+    row.add(keys, BorderLayout.EAST);
+    return row;
+  }
+
   /** The search field above one button per section, a line before the advanced settings. */
   private JComponent newNavigation() {
     final JPanel navigation = new JPanel(new GridBagLayout());
@@ -301,7 +321,8 @@ final class SettingsPage {
     // while search results show, no section is the one shown
     final boolean sectionShown = searchText.isEmpty();
     resetButton.setText("Reset " + selectedSection.title + " to defaults");
-    resetButton.setEnabled(sectionShown);
+    // the hotkeys cannot be changed yet, so there is nothing to reset
+    resetButton.setEnabled(sectionShown && selectedSection != SettingType.HOTKEYS);
     sectionButtons.forEach(
         (section, button) -> {
           final boolean shown = sectionShown && section == selectedSection;
@@ -320,6 +341,9 @@ final class SettingsPage {
     addTitle(section.title, section.intro);
     if (section == SettingType.IN_GAME && !mapRows.isEmpty()) {
       addMapRows(mapRows.keySet());
+    }
+    if (section == SettingType.HOTKEYS) {
+      addHotkeysByGroup();
     }
     Arrays.stream(SettingGroup.values())
         .filter(group -> group.getType() == section)
@@ -365,6 +389,18 @@ final class SettingsPage {
     settings.stream().map(mapRows::get).forEach(this::addToColumn);
   }
 
+  private void addHotkeysByGroup() {
+    Arrays.stream(Group.values())
+        .forEach(
+            group -> {
+              addGroupHeading(group.getTitle());
+              Arrays.stream(Hotkey.values())
+                  .filter(hotkey -> hotkey.getGroup() == group)
+                  .map(hotkeyRows::get)
+                  .forEach(this::addToColumn);
+            });
+  }
+
   private void addRows(final Predicate<ClientSettingSwingUiBinding> filter) {
     Arrays.stream(ClientSettingSwingUiBinding.values())
         .filter(filter)
@@ -390,7 +426,9 @@ final class SettingsPage {
     final List<ClientSettingSwingUiBinding> matches = search(searchText);
     final List<MapSetting> mapMatches =
         mapRows.keySet().stream().filter(setting -> setting.matches(searchText)).toList();
-    if (matches.isEmpty() && mapMatches.isEmpty()) {
+    final List<Hotkey> hotkeyMatches =
+        Arrays.stream(Hotkey.values()).filter(hotkey -> matches(hotkey, searchText)).toList();
+    if (matches.isEmpty() && mapMatches.isEmpty() && hotkeyMatches.isEmpty()) {
       addTitle("Search results", "No setting matches “" + searchText + "”.");
       return;
     }
@@ -413,12 +451,23 @@ final class SettingsPage {
                             setting -> setting.getGroup() == group && matches.contains(setting));
                       });
             });
+    if (!hotkeyMatches.isEmpty()) {
+      addGroupHeading(SettingType.HOTKEYS.title);
+      hotkeyMatches.stream().map(hotkeyRows::get).forEach(this::addToColumn);
+    }
   }
 
   private static List<ClientSettingSwingUiBinding> search(final String searchText) {
     return Arrays.stream(ClientSettingSwingUiBinding.values())
         .filter(setting -> setting.matches(searchText))
         .toList();
+  }
+
+  /** A hotkey is found by what it does or by its keys, eg "Ctrl+B", in any case. */
+  private static boolean matches(final Hotkey hotkey, final String searchText) {
+    final String text = searchText.toLowerCase(Locale.ROOT);
+    return hotkey.getAction().toLowerCase(Locale.ROOT).contains(text)
+        || hotkey.getKeys().toLowerCase(Locale.ROOT).contains(text);
   }
 
   private void resetSection(final SettingType section) {
@@ -444,9 +493,13 @@ final class SettingsPage {
                     rowsBySetting.entrySet().stream()
                         .filter(row -> row.getValue() == part)
                         .map(row -> row.getKey().getTitle()),
-                    mapRows.entrySet().stream()
-                        .filter(row -> row.getValue() == part)
-                        .map(row -> row.getKey().title())))
+                    Stream.concat(
+                        mapRows.entrySet().stream()
+                            .filter(row -> row.getValue() == part)
+                            .map(row -> row.getKey().title()),
+                        hotkeyRows.entrySet().stream()
+                            .filter(row -> row.getValue() == part)
+                            .map(row -> row.getKey().getAction()))))
         .toList();
   }
 

@@ -19,11 +19,11 @@ import games.strategy.triplea.attachments.RelationshipTypeAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.settings.ClientSetting;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Image;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -32,14 +32,12 @@ import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSeparator;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.ObjectUtils;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.java.concurrency.AsyncRunner;
-import org.triplea.java.concurrency.CompletableFutureUtils;
 import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
@@ -47,26 +45,33 @@ import org.triplea.swing.jpanel.GridBagConstraintsFill;
 
 @Slf4j
 public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListener {
+  /** Room above and below the text, for the small unit icons. */
+  private static final int LINE_PADDING = 12;
+
   private final UiContext uiContext;
 
-  private final ResourceBar resourceBar;
   private final JPanel territoryInfo = new JPanel();
   private @Nullable Territory currentTerritory;
 
   private final JLabel statusMessage = new JLabel();
 
-  private final JLabel playerLabel = new JLabel();
-  private final JLabel stepLabel = new JLabel();
-  private final JLabel roundLabel = new JLabel();
   private final JLabel zoomLabel = new JLabel();
 
-  public BottomBar(final UiContext uiContext, final GameData data, final boolean usingDiceServer) {
+  /**
+   * The bar under the map, about the territory under the mouse: its owner, production and units.
+   * The player whose turn it is, the phase, the round and their resources are in the bar above the
+   * map.
+   */
+  public BottomBar(final UiContext uiContext, final boolean usingDiceServer) {
     this.uiContext = uiContext;
-    this.resourceBar = new ResourceBar(data, uiContext);
 
     setLayout(new java.awt.BorderLayout());
     add(createCenterPanel(), java.awt.BorderLayout.CENTER);
-    add(createStepPanel(usingDiceServer), java.awt.BorderLayout.EAST);
+    if (usingDiceServer) {
+      final JLabel diceServerLabel = new JLabel("Dice Server On");
+      diceServerLabel.setBorder(newSectionBorder());
+      add(diceServerLabel, java.awt.BorderLayout.EAST);
+    }
   }
 
   private JPanel createCenterPanel() {
@@ -75,17 +80,13 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
     final var gridBuilder =
         new GridBagConstraintsBuilder().weightY(1).fill(GridBagConstraintsFill.BOTH);
 
-    centerPanel.add(
-        resourceBar, gridBuilder.weightX(0).anchor(GridBagConstraintsAnchor.WEST).build());
-
-    territoryInfo.setPreferredSize(new java.awt.Dimension(0, 0));
-    territoryInfo.setBorder(newSectionBorder());
+    territoryInfo.setPreferredSize(new Dimension(0, 0));
     centerPanel.add(
         territoryInfo,
-        gridBuilder.gridX(1).weightX(1).anchor(GridBagConstraintsAnchor.CENTER).build());
+        gridBuilder.gridX(0).weightX(1).anchor(GridBagConstraintsAnchor.CENTER).build());
 
     statusMessage.setVisible(false);
-    statusMessage.setPreferredSize(new java.awt.Dimension(0, 0));
+    statusMessage.setPreferredSize(new Dimension(0, 0));
     statusMessage.setBorder(newSectionBorder());
 
     zoomLabel.setVisible(ClientSetting.showMapZoom.getValueOrThrow());
@@ -98,23 +99,15 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
     return centerPanel;
   }
 
-  private JPanel createStepPanel(boolean usingDiceServer) {
-    final JPanel stepPanel = new JPanel();
-    stepPanel.setLayout(new java.awt.GridBagLayout());
-    final var gridBuilder = new GridBagConstraintsBuilder().fill(GridBagConstraintsFill.BOTH);
-    stepPanel.add(playerLabel, gridBuilder.gridX(0).build());
-    stepPanel.add(stepLabel, gridBuilder.gridX(1).build());
-    stepPanel.add(roundLabel, gridBuilder.gridX(2).build());
-    if (usingDiceServer) {
-      final JLabel diceServerLabel = new JLabel("Dice Server On");
-      diceServerLabel.setBorder(newSectionBorder());
-      stepPanel.add(diceServerLabel, gridBuilder.gridX(3).build());
-    }
-    stepLabel.setBorder(newSectionBorder());
-    roundLabel.setBorder(newSectionBorder());
-    playerLabel.setBorder(newSectionBorder());
-    stepLabel.setHorizontalTextPosition(SwingConstants.LEADING);
-    return stepPanel;
+  /**
+   * One line of the bar high, also while no territory is under the mouse: its parts have no height
+   * of their own (they take the bar's), so without this the bar would not show at all.
+   */
+  @Override
+  public Dimension getPreferredSize() {
+    final Dimension size = super.getPreferredSize();
+    return new Dimension(
+        size.width, Math.max(size.height, getFontMetrics(getFont()).getHeight() + LINE_PADDING));
   }
 
   /** A thin line left of a section of the bar, with room around its text. */
@@ -192,14 +185,12 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
       Collection<Unit> territoryUnits,
       List<String> territoryEffectNames,
       IntegerMap<Resource> resources) {
-    // Box layout with horizontal glue on both sides achieves the following desirable properties:
-    //   1. If the content is narrower than the available space, it will be centered.
-    //   2. If the content is wider than the available space, then the beginning will be shown,
-    //      which is the more important information (territory name, income, etc.).
-    //   3. Elements are vertically centered.
+    // A box layout with glue only at the end keeps the territory's details together from the left:
+    // name, owner, production and units as one group; if they are wider than the bar, the
+    // beginning shows, which is the more important information; elements are vertically centered.
     territoryInfo.removeAll();
     territoryInfo.setLayout(new BoxLayout(territoryInfo, BoxLayout.LINE_AXIS));
-    territoryInfo.add(Box.createHorizontalGlue());
+    territoryInfo.add(Box.createHorizontalStrut(8));
 
     // Display territory effects, territory name, resources and units.
     final StringBuilder territoryEffectText = new StringBuilder();
@@ -230,7 +221,7 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
 
     if (!territoryUnits.isEmpty()) {
       JSeparator separator = new JSeparator(JSeparator.VERTICAL);
-      separator.setMaximumSize(new java.awt.Dimension(40, getHeight()));
+      separator.setMaximumSize(new Dimension(40, getHeight()));
       separator.setPreferredSize(separator.getMaximumSize());
       territoryInfo.add(separator);
       territoryInfo.add(createUnitBar(territoryUnits));
@@ -248,6 +239,8 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
     // fill available height.
     final int labelHeight = nameLabel.getPreferredSize().height;
     nameLabel.setBorder(createBorderToFillAvailableHeight(labelHeight, getHeight()));
+    // an HTML label would take all room left, pushing the units away from the name
+    nameLabel.setMaximumSize(nameLabel.getPreferredSize());
     return nameLabel;
   }
 
@@ -299,29 +292,9 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
     // Constrain the preferred size to the available size so that unit images that may not fully fit
     // don't cause layout issues.
     final int unitsWidth = unitBar.getPreferredSize().width;
-    unitBar.setPreferredSize(new java.awt.Dimension(unitsWidth, getHeight()));
+    unitBar.setPreferredSize(new Dimension(unitsWidth, getHeight()));
+    unitBar.setMaximumSize(unitBar.getPreferredSize());
     return unitBar;
-  }
-
-  public void gameDataChanged() {
-    resourceBar.gameDataChanged(null);
-  }
-
-  public void setStepInfo(int roundNumber, String stepName) {
-    roundLabel.setText("Round: " + roundNumber + " ");
-    stepLabel.setText(stepName);
-  }
-
-  public void updateFromCurrentPlayer() {
-    GamePlayer player = uiContext.getCurrentPlayer();
-    if (player == null) return;
-    final CompletableFuture<?> future =
-        CompletableFuture.supplyAsync(() -> uiContext.getFlagImageFactory().getFlag(player))
-            .thenApplyAsync(ImageIcon::new)
-            .thenAccept(icon -> SwingUtilities.invokeLater(() -> roundLabel.setIcon(icon)));
-    CompletableFutureUtils.logExceptionWhenComplete(
-        future, throwable -> log.error("Failed to set round icon for " + player, throwable));
-    playerLabel.setText((uiContext.isCurrentPlayerRemote() ? "REMOTE: " : "") + player.getName());
   }
 
   public void setMapZoomEnabled(boolean enabled) {

@@ -1,5 +1,6 @@
 package games.strategy.triplea.ui;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.RelationshipType;
@@ -10,6 +11,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -163,32 +165,39 @@ public class PoliticalStateOverview extends JPanel {
       final RelationshipType relType,
       final Color cellColor) {
     if (!editable) {
-      final JLabel label = new JLabel(relType.getName());
+      final JLabel label = new JLabel(displayName(relType.getName()));
       label.setForeground(LookAndFeel.getContrastingTextColor(cellColor));
       return label;
     }
 
-    final JButton button = new JButton(relType.getName());
+    final JButton button = new JButton(displayName(relType.getName()));
     button.addActionListener(
         e -> {
           final List<RelationshipType> types =
               new ArrayList<>(data.getRelationshipTypeList().getAllRelationshipTypes());
           types.remove(data.getRelationshipTypeList().getNullRelation());
           types.remove(data.getRelationshipTypeList().getSelfRelation());
-          final Object[] possibilities = types.toArray();
+          // the same readable names as the cells; the choice is the object picked, so two types
+          // that read alike stay apart
+          final RelationshipChoice[] possibilities =
+              types.stream().map(RelationshipChoice::new).toArray(RelationshipChoice[]::new);
+          final Object chosen =
+              JOptionPane.showInputDialog(
+                  PoliticalStateOverview.this,
+                  "Change Current Relationship between "
+                      + player1.getName()
+                      + " and "
+                      + player2.getName(),
+                  "Change Current Relationship",
+                  JOptionPane.PLAIN_MESSAGE,
+                  null,
+                  possibilities,
+                  Arrays.stream(possibilities)
+                      .filter(choice -> choice.type().equals(relType))
+                      .findFirst()
+                      .orElse(null));
           final RelationshipType chosenRelationship =
-              (RelationshipType)
-                  JOptionPane.showInputDialog(
-                      PoliticalStateOverview.this,
-                      "Change Current Relationship between "
-                          + player1.getName()
-                          + " and "
-                          + player2.getName(),
-                      "Change Current Relationship",
-                      JOptionPane.PLAIN_MESSAGE,
-                      null,
-                      possibilities,
-                      relType);
+              chosen instanceof RelationshipChoice choice ? choice.type() : null;
           if (chosenRelationship != null) {
             // remove any old ones
             editChanges.removeIf(
@@ -215,6 +224,24 @@ public class PoliticalStateOverview extends JPanel {
     // keep the look and feel's own button colors, some ignore setBackground (e.g. Aqua); the cell
     // color shows around the button
     return button;
+  }
+
+  /** A relationship type in a list, shown by its readable name. */
+  private record RelationshipChoice(RelationshipType type) {
+    @Override
+    public String toString() {
+      return displayName(type.getName());
+    }
+  }
+
+  /** The engine's built-in names, eg "default_allied_relation", read as "Allied". */
+  @VisibleForTesting
+  static String displayName(final String relationshipTypeName) {
+    final String words =
+        relationshipTypeName.replaceFirst("^default_", "").replaceFirst("_relation$", "");
+    return words.isEmpty()
+        ? relationshipTypeName
+        : Character.toUpperCase(words.charAt(0)) + words.substring(1).replace('_', ' ');
   }
 
   /**

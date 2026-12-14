@@ -172,6 +172,17 @@ public class MapDescriptionYaml {
   }
 
   /**
+   * Returns the path to the XML file of a saved game: of the game of that name, or, in a map of one
+   * game, of that game, as the map may have renamed it since the game was saved. A map of several
+   * games without one of that name has none.
+   */
+  public Optional<Path> getGameXmlPathForSavedGame(final String gameName) {
+    final boolean oneGame = !mapGameList.isEmpty() && mapGameList.size() < 2;
+    final String name = oneGame ? mapGameList.getFirst().getGameName() : gameName;
+    return getGameXmlPathByGameName(name);
+  }
+
+  /**
    * Given an XML file, does something of a reverse lookup in the map.yml file to find the
    * corresponding game name. The match is based on the file name.
    *
@@ -204,8 +215,10 @@ public class MapDescriptionYaml {
             .map(MapGame::getXmlFileName);
 
     if (fileName.isEmpty()) {
-      log.warn(
-          "Failed to find game name {} in map.yml file, map.yml had the following entries: {}",
+      // not a problem for the player (no warning, which shows as a dialog): a save keeps the name
+      // its game had, and maps rename their games
+      log.info(
+          "Game name {} not found in map.yml file, map.yml had the following entries: {}",
           gameName,
           mapGameList.stream().map(MapGame::getGameName).sorted().collect(Collectors.toList()));
     }

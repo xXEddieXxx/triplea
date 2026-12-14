@@ -9,11 +9,11 @@ import javax.swing.JPanel;
 import lombok.Getter;
 
 /**
- * The screens of the main window: the setup screens, or a page like Settings in their place until
- * the page is closed or left. A page shows below a {@link BackBar} whose link leads back to the
- * setup screen it replaced.
+ * The screens of a window, the main window or the game's: its own screen, or a page like Settings
+ * in its place until the page is closed or left. A page shows below a {@link BackBar} whose link
+ * leads back to the screen it replaced.
  */
-final class MainFramePages implements PageHost {
+public final class MainFramePages implements PageHost {
   private static final String SETUP_SCREEN = "setup";
   private static final String PAGE_SCREEN = "page";
 
@@ -25,7 +25,7 @@ final class MainFramePages implements PageHost {
   private final Supplier<String> setupScreenTitle;
   private Runnable whenPageLeft = () -> {};
 
-  MainFramePages(
+  public MainFramePages(
       final JComponent setupScreens,
       final BooleanSupplier windowShowing,
       final Supplier<String> setupScreenTitle) {
@@ -57,7 +57,7 @@ final class MainFramePages implements PageHost {
   }
 
   /** Closes the page, if one is shown, and lets it clean up, eg when a game takes the window. */
-  void leavePage() {
+  public void leavePage() {
     final Runnable leftPage = whenPageLeft;
     closePage();
     leftPage.run();

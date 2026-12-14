@@ -21,6 +21,7 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.formatter.MyFormatter;
+import games.strategy.ui.Util;
 import java.awt.BorderLayout;
 import java.io.Serial;
 import java.util.ArrayList;
@@ -72,7 +73,9 @@ public class HistoryLog extends JDialog {
     this.setContentPane(content);
     this.setTitle("History Log");
     this.pack();
-    this.setLocationRelativeTo(null);
+    // 40 lines are higher than a small screen
+    Util.fitOnScreen(this);
+    this.setLocationRelativeTo(parent);
   }
 
   public void append(final String string) {

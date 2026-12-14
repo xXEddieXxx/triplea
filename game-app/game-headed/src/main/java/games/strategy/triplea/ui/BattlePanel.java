@@ -317,7 +317,9 @@ public final class BattlePanel extends ActionPanel {
           if (ClientSetting.showBattlesWhenObserving.getValueOrThrow()
               || localPlayers.playing(attacker)
               || localPlayers.playing(defender)) {
-            battleWindow.setLocationRelativeTo(battleWindow);
+            // in the middle of the game window (relative to itself, not yet showing, it was the
+            // middle of the screen)
+            battleWindow.setLocationRelativeTo(battleWindow.getOwner());
             battleWindow.setVisible(true);
             SwingComponents.redraw(battleWindow);
             battleWindow.toFront();

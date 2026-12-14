@@ -16,7 +16,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
-import javax.swing.border.EtchedBorder;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.java.concurrency.AsyncRunner;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
@@ -38,8 +37,8 @@ public class ResourceBar extends JPanel implements GameDataChangeListener {
     gameData.addDataChangeListener(this);
   }
 
+  /** No frame: the icons and amounts sit in the bar like its other parts. */
   protected void initLayout() {
-    setBorder(new EtchedBorder(EtchedBorder.RAISED));
     this.setLayout(new GridBagLayout());
   }
 
@@ -92,7 +91,10 @@ public class ResourceBar extends JPanel implements GameDataChangeListener {
                       text.append(" (").append(income >= 0 ? "+" : "").append(income).append(")");
                       final JLabel label =
                           uiContext.getResourceImageFactory().getLabel(resource, text.toString());
-                      label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                      // flush with the player's name on the left, apart from each other
+                      label.setBorder(
+                          BorderFactory.createEmptyBorder(0, count == 0 ? 0 : 12, 0, 0));
+                      label.setIconTextGap(6);
                       add(label, new GridBagConstraintsBuilder(count++, 0).weightY(1).build());
                     }
                   });

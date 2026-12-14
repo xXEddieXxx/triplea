@@ -225,7 +225,7 @@ class TechPanel extends ActionPanel {
         () -> {
           removeAll();
           actionLabel.setText(gamePlayer.getName() + " Tech Roll");
-          add(SwingComponents.leftBox(actionLabel));
+          add(actionLabel);
 
           if (Properties.getWW2V3TechModel(getData().getProperties())) {
             final JButton doneButton = new JButton(justRollTech);
@@ -481,20 +481,6 @@ class TechPanel extends ActionPanel {
           right,
           new GridBagConstraints(
               0,
-              2,
-              3,
-              1,
-              1,
-              1,
-              GridBagConstraints.WEST,
-              GridBagConstraints.NONE,
-              new Insets(10, 130, space, space),
-              0,
-              0));
-      add(
-          totalCost,
-          new GridBagConstraints(
-              0,
               3,
               3,
               1,
@@ -505,8 +491,22 @@ class TechPanel extends ActionPanel {
               new Insets(10, 5, space, space),
               0,
               0));
+      add(
+          totalCost,
+          new GridBagConstraints(
+              0,
+              4,
+              3,
+              1,
+              1,
+              1,
+              GridBagConstraints.WEST,
+              GridBagConstraints.NONE,
+              new Insets(10, 5, space, space),
+              0,
+              0));
       if (!helpPay.isEmpty()) {
-        int row = 4;
+        int row = 5;
         add(
             new JLabel("Nations Paying How Much:"),
             new GridBagConstraints(

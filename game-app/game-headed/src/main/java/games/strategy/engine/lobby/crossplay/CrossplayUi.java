@@ -57,7 +57,13 @@ import org.triplea.swing.SwingAction;
 @UtilityClass
 final class CrossplayUi {
   /** The widest the column of a page gets; a wider window leaves room on both sides. */
-  static final int COLUMN_WIDTH = 720;
+  static final int COLUMN_WIDTH = 800;
+
+  /** How wide the column beside the page is in a wide window, with the docked chat. */
+  static final int SIDE_WIDTH = 360;
+
+  /** From this width on a screen has room for the column beside its page. */
+  private static final int WIDE_WIDTH = 1100;
 
   /** The room a page keeps to the window's edges when the window is narrower than the column. */
   private static final int EDGE = 16;
@@ -308,6 +314,81 @@ final class CrossplayUi {
     return holder;
   }
 
+  /** Whether a screen of this width shows a column beside its page, see {@link TwoColumns}. */
+  static boolean isWide(final int width) {
+    return width >= WIDE_WIDTH;
+  }
+
+  /**
+   * A page with a column beside it while the window is wide, eg the docked chat, both together in
+   * the middle of the window; a narrower window shows the page alone. It switches only when its
+   * width crosses {@link #isWide}, so a switch never leads to another.
+   */
+  static final class TwoColumns extends JPanel {
+    @Serial private static final long serialVersionUID = -1405563725262618367L;
+
+    private final JComponent page;
+    private final JComponent side;
+    private final transient Runnable wideShown;
+    private final transient Runnable narrowShown;
+    private boolean wide;
+
+    /**
+     * @param wideShown Runs when the window became wide enough for the side column.
+     * @param narrowShown Runs when the window became too narrow for it.
+     */
+    TwoColumns(
+        final JComponent page,
+        final JComponent side,
+        final Runnable wideShown,
+        final Runnable narrowShown) {
+      super(null);
+      this.page = page;
+      this.side = side;
+      this.wideShown = wideShown;
+      this.narrowShown = narrowShown;
+      side.setVisible(false);
+      add(page);
+      add(side);
+      addComponentListener(
+          new ComponentAdapter() {
+            @Override
+            public void componentResized(final ComponentEvent e) {
+              fitWidth();
+            }
+          });
+    }
+
+    private void fitWidth() {
+      final boolean nowWide = isWide(getWidth());
+      if (nowWide != wide) {
+        wide = nowWide;
+        side.setVisible(wide);
+        (wide ? wideShown : narrowShown).run();
+        revalidate();
+        repaint();
+      }
+    }
+
+    @Override
+    public void doLayout() {
+      if (!wide) {
+        page.setBounds(0, 0, getWidth(), getHeight());
+        return;
+      }
+      // the page keeps its margins inside, the side column gets one to the window's edge
+      final int pageWidth = Math.min(COLUMN_WIDTH + 2 * EDGE, getWidth() - SIDE_WIDTH - EDGE);
+      final int left = Math.max(0, (getWidth() - pageWidth - SIDE_WIDTH - EDGE) / 2);
+      page.setBounds(left, 0, pageWidth, getHeight());
+      side.setBounds(left + pageWidth, EDGE / 2, SIDE_WIDTH, getHeight() - EDGE);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+      return page.getPreferredSize();
+    }
+  }
+
   /**
    * A bar across the whole width at the bottom of a window, under a line, with the content in the
    * middle column, eg a folded chat: always in the same place, whatever is above it.
@@ -544,7 +625,9 @@ final class CrossplayUi {
     FLAG,
     GLOBE,
     KEY,
-    TROPHY
+    TROPHY,
+    POP_OUT,
+    DOCK
   }
 
   /** Drawn on a grid of 24 units and scaled to its size, so it stays sharp at every size. */
@@ -675,6 +758,21 @@ final class CrossplayUi {
           path.append(new Ellipse2D.Float(4, 12, 7, 7), false);
           path.line(10, 13, 19, 4);
           path.line(16, 7, 18.5f, 9.5f);
+        }
+        case POP_OUT -> {
+          path.moveTo(11, 5);
+          path.lineTo(5, 5);
+          path.lineTo(5, 19);
+          path.lineTo(19, 19);
+          path.lineTo(19, 13);
+          path.line(12, 12, 20, 4);
+          path.moveTo(14, 4);
+          path.lineTo(20, 4);
+          path.lineTo(20, 10);
+        }
+        case DOCK -> {
+          path.append(new RoundRectangle2D.Float(4, 5, 16, 14, 3, 3), false);
+          path.line(14, 5, 14, 19);
         }
         case TROPHY -> {
           path.moveTo(8, 4);

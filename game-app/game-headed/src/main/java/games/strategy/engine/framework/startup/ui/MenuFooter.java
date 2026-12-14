@@ -3,8 +3,6 @@ package games.strategy.engine.framework.startup.ui;
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.I18nResourceBundle;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
-import games.strategy.engine.framework.startup.ui.LineIcon.Kind;
-import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -23,48 +21,33 @@ import org.triplea.awt.OpenFileUtility;
 import org.triplea.http.client.latest.version.LatestVersionResponse;
 import org.triplea.http.client.latest.version.LatestVersionResponse.RecommendedAction;
 import org.triplea.swing.JButtonBuilder;
-import org.triplea.swing.WrappingText;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 import org.triplea.swing.jpanel.GridBagConstraintsFill;
 
 /**
- * The quiet end of the main menu's column, read last: a tip, the version, and below it the way to a
- * newer version when there is one.
+ * The quiet corner at the bottom left of the main menu's window, read last: the version, and below
+ * it the way to a newer version when there is one.
  */
 @Slf4j
 final class MenuFooter extends JPanel {
   @Serial private static final long serialVersionUID = 6112048713092251387L;
 
-  private static final int ICON_SIZE = 14;
-
   private final I18nResourceBundle bundle;
 
   /**
-   * @param tip "Tip: ..."; wraps in a narrow column
    * @param version "Version 2.7.15012"
    */
   MenuFooter(
       final I18nResourceBundle bundle,
-      final String tip,
       final String version,
       final Supplier<Optional<LatestVersionResponse>> latestVersion) {
     super(new GridBagLayout());
     this.bundle = bundle;
     setOpaque(false);
-    final JLabel bulb =
-        new JLabel(new LineIcon(Kind.TIP, ICON_SIZE, LookAndFeel.getSecondaryTextColor()));
-    bulb.setVerticalAlignment(SwingConstants.TOP);
-    final WrappingText tipText = new WrappingText(tip);
-    tipText.setForeground(LookAndFeel.getSecondaryTextColor());
-    final JPanel tipLine = new JPanel(new BorderLayout(MenuSpacing.S, 0));
-    tipLine.setOpaque(false);
-    tipLine.add(bulb, BorderLayout.WEST);
-    tipLine.add(tipText, BorderLayout.CENTER);
     final JLabel versionLabel = new JLabel(version);
     versionLabel.setForeground(LookAndFeel.getSecondaryTextColor());
     versionLabel.setFont(versionLabel.getFont().deriveFont(versionLabel.getFont().getSize2D() - 1));
-    add(tipLine, rowAt(0, 0));
-    add(versionLabel, rowAt(1, MenuSpacing.S));
+    add(versionLabel, rowAt(0, 0));
     readVersion(latestVersion);
   }
 
@@ -112,7 +95,7 @@ final class MenuFooter extends JPanel {
     // the text lines up with the version above it
     newVersion.setMargin(new Insets(0, 0, 0, 0));
     newVersion.setFont(newVersion.getFont().deriveFont(Font.BOLD));
-    add(newVersion, rowAt(2, MenuSpacing.XS));
+    add(newVersion, rowAt(1, MenuSpacing.XS));
     revalidate();
   }
 }

@@ -6,6 +6,7 @@ import static games.strategy.engine.framework.CliProperties.TRIPLEA_HOST;
 import static games.strategy.engine.framework.CliProperties.TRIPLEA_NAME;
 import static games.strategy.engine.framework.CliProperties.TRIPLEA_PORT;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import games.strategy.engine.chat.ChatMessagePanel.ChatSoundProfile;
 import games.strategy.engine.chat.ChatPanel;
@@ -50,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.swing.JOptionPane;
@@ -62,7 +64,6 @@ import org.triplea.java.ThreadRunner;
 import org.triplea.java.concurrency.AsyncRunner;
 import org.triplea.swing.EventThreadJOptionPane;
 import org.triplea.swing.SwingAction;
-import org.triplea.swing.SwingComponents;
 
 /** Represents a network aware game client connecting to another game that is acting as a server. */
 @Slf4j
@@ -103,10 +104,11 @@ public class ClientModel implements IMessengerErrorListener {
         @Override
         public void cannotJoinGame(final String reason) {
           SwingUtilities.invokeLater(
-              () -> {
-                showSelectType.run();
-                EventThreadJOptionPane.showMessageDialog(ui, "Could not join game: " + reason);
-              });
+              () ->
+                  tellCannotJoin(
+                      reason,
+                      message -> EventThreadJOptionPane.showMessageDialog(ui, message),
+                      showSelectType));
         }
       };
   private Map<String, Boolean> playersEnabledListing = new HashMap<>();
@@ -156,6 +158,17 @@ public class ClientModel implements IMessengerErrorListener {
     gameLoadingWindow =
         window.result.orElseThrow(
             () -> new IllegalStateException("Constructor did not return instance"));
+  }
+
+  /**
+   * Shows why the client cannot join, which blocks until the player closed it, and only then the
+   * main menu: in a client for one game of the lobby that ends the client.
+   */
+  @VisibleForTesting
+  static void tellCannotJoin(
+      final String reason, final Consumer<String> showMessage, final Runnable showSelectType) {
+    showMessage.accept("Could not join game: " + reason);
+    showSelectType.run();
   }
 
   public void setRemoteModelListener(@Nonnull final IRemoteModelListener listener) {
@@ -240,9 +253,9 @@ public class ClientModel implements IMessengerErrorListener {
       return false;
     } catch (final Exception ioe) {
       log.info("Error connecting to host", ioe);
-      SwingComponents.showError(
-          ui,
-          "Error Connecting to Host",
+      // blocks until closed: a client for one game of the lobby ends after this
+      EventThreadJOptionPane.showMessageDialog(
+          this.ui,
           "Error: "
               + ioe.getMessage()
               +
@@ -258,7 +271,9 @@ Check:
               + "- The host can check that they are able to connect to their own game\n"
               + "using their public IP\n"
               + "Additional help can be found on the user-guide: "
-              + UrlConstants.USER_GUIDE);
+              + UrlConstants.USER_GUIDE,
+          "Error Connecting to Host",
+          JOptionPane.ERROR_MESSAGE);
       return false;
     }
     messenger.addErrorListener(this);

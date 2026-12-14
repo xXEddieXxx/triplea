@@ -9,18 +9,13 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.ui.Util;
 import java.awt.BorderLayout;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
@@ -79,23 +74,7 @@ class TabbedProductionPanel extends ProductionPanel {
     updateTabContent(tabs, ruleLists);
     tabs.addChangeListener(e -> updateTabContent(tabs, ruleLists));
 
-    final JPanel totals = new JPanel();
-    totals.add(left);
-    totals.add(remainingResources);
-
-    final JPanel bottom = new JPanel();
-    bottom.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-    bottom.setLayout(new BorderLayout());
-    bottom.add(totals, BorderLayout.WEST);
-    bottom.add(new JLabel("Attack | Defense | Movement"), BorderLayout.EAST);
-    JPanel donePanel = new JPanel();
-    donePanel.setLayout(new BoxLayout(donePanel, BoxLayout.Y_AXIS));
-    donePanel.add(Box.createVerticalGlue());
-    donePanel.add(done);
-    done.setAlignmentX(Component.CENTER_ALIGNMENT);
-    donePanel.add(Box.createVerticalGlue());
-    bottom.add(donePanel, BorderLayout.CENTER);
-    add(bottom, BorderLayout.SOUTH);
+    add(newFooter(), BorderLayout.SOUTH);
   }
 
   private void calculateRowsAndColumns(

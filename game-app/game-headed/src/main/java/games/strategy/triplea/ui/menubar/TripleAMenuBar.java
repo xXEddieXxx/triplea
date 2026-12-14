@@ -3,6 +3,7 @@ package games.strategy.triplea.ui.menubar;
 import games.strategy.engine.framework.startup.ui.InGameLobbyWatcherWrapper;
 import games.strategy.engine.lobby.client.ui.action.EditGameCommentAction;
 import games.strategy.engine.lobby.client.ui.action.RemoveGameFromLobbyAction;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.menubar.help.HelpMenu;
 import java.awt.Component;
@@ -29,13 +30,13 @@ public final class TripleAMenuBar {
   @AllArgsConstructor(access = AccessLevel.PUBLIC)
   @Getter
   public enum Mnemonic {
-    FILE(KeyCode.F),
+    FILE(Hotkey.FILE_MENU.getKey()),
     // shortcut: kept only for the unused ViewMenu.java, until that file is deleted
     VIEW(KeyCode.V),
-    STATISTICS(KeyCode.S),
+    STATISTICS(Hotkey.STATISTICS_MENU.getKey()),
     EXPORT(KeyCode.E),
     LOBBY(KeyCode.L),
-    NETWORK(KeyCode.N),
+    NETWORK(Hotkey.NETWORK_MENU.getKey()),
     DEBUG(KeyCode.D);
 
     private final KeyCode mnemonicCode;

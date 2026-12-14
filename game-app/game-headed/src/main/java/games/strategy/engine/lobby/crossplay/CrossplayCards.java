@@ -6,6 +6,7 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.Game;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Pace;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Turn;
+import games.strategy.engine.lobby.ui.GameBoard;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -170,14 +171,14 @@ class CrossplayCards {
     return game.seats().stream().filter(seat -> OPEN_SEAT.equals(seat.kind())).count();
   }
 
-  /** The creator's name for the game, or else the game's own. */
+  /** The creator's name for the game, or else the game's own, as players read it. */
   static String title(final Game game) {
-    return Optional.ofNullable(game.title()).orElse(game.gameName());
+    return displayName(Optional.ofNullable(game.title()).orElse(game.gameName()));
   }
 
   /** A name of a map file as players read it: "UK_Pacific" is "UK Pacific". */
   static String displayName(final String name) {
-    return name.replace('_', ' ');
+    return GameBoard.readableName(name);
   }
 
   /** A map's folder name as a title: "world_war_ii_classic" is "World War II Classic". */
@@ -289,8 +290,10 @@ class CrossplayCards {
   /** The third line of a game's card: the scenario if the game has a name, the map, the round. */
   static String details(final Game game) {
     return join(
-        game.title() == null ? "" : game.gameName(),
-        mapTitle(game.mapName()).equalsIgnoreCase(game.gameName()) ? "" : mapTitle(game.mapName()),
+        game.title() == null ? "" : displayName(game.gameName()),
+        mapTitle(game.mapName()).equalsIgnoreCase(displayName(game.gameName()))
+            ? ""
+            : mapTitle(game.mapName()),
         game.round() > 0 ? "Round " + game.round() : "");
   }
 
@@ -336,6 +339,42 @@ class CrossplayCards {
       case "password" -> "Password";
       default -> "Invite code";
     };
+  }
+
+  /** The game's pace in a word or two, eg "Live"; empty for a game without one. */
+  static String paceOf(final Game game) {
+    return game.timeControl() == null ? "" : pace(game.timeControl());
+  }
+
+  /** The seats of a game in a column of the lobby: "2 of 5 free", "Full" or "4 nations". */
+  static String seats(final Game game) {
+    final long free = freeSeats(game);
+    if (LOBBY.equals(game.status())) {
+      return free > 0 ? free + " of " + game.seats().size() + " free" : "Full";
+    }
+    final int nations = game.seats().size();
+    return nations + (nations == 1 ? " nation" : " nations");
+  }
+
+  /**
+   * Who plays what in one of the player's games: the player's nations, then the others, eg
+   * "Germans, Italians · vs bob, Fast AI".
+   */
+  static String sides(final Game game, final String player) {
+    final String mine =
+        game.seats().stream()
+            .filter(seat -> player.equalsIgnoreCase(seat.username()))
+            .map(seat -> displayName(seat.nation()))
+            .collect(Collectors.joining(", "));
+    final String others =
+        game.seats().stream()
+            .filter(seat -> !player.equalsIgnoreCase(seat.username()))
+            .filter(seat -> !OPEN_SEAT.equals(seat.kind()))
+            .map(seat -> HUMAN_SEAT.equals(seat.kind()) ? seat.username() : aiName(seat.kind()))
+            .filter(Objects::nonNull)
+            .distinct()
+            .collect(Collectors.joining(", "));
+    return join(mine, others.isEmpty() ? "" : "vs " + others);
   }
 
   private static String pace(final Pace pace) {

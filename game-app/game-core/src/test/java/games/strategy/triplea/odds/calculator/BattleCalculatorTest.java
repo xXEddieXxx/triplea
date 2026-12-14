@@ -6,10 +6,12 @@ import static games.strategy.triplea.delegate.GameDataTestUtil.british;
 import static games.strategy.triplea.delegate.GameDataTestUtil.fighter;
 import static games.strategy.triplea.delegate.GameDataTestUtil.germans;
 import static games.strategy.triplea.delegate.GameDataTestUtil.infantry;
+import static games.strategy.triplea.delegate.GameDataTestUtil.japanese;
 import static games.strategy.triplea.delegate.GameDataTestUtil.russians;
 import static games.strategy.triplea.delegate.GameDataTestUtil.submarine;
 import static games.strategy.triplea.delegate.GameDataTestUtil.territory;
 import static games.strategy.triplea.delegate.GameDataTestUtil.transport;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +26,7 @@ import games.strategy.triplea.xml.TestMapGameData;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class BattleCalculatorTest extends AbstractClientSettingTestCase {
@@ -162,5 +165,64 @@ class BattleCalculatorTest extends AbstractClientSettingTestCase {
             1);
     assertEquals(1.0, results.getAttackerWinPercent());
     assertEquals(0.0, results.getDefenderWinPercent());
+  }
+
+  @Test
+  @DisplayName("Allied units on the defending side fire with the main defender's units")
+  void alliedDefendersFire() {
+    final GameData gameData = TestMapGameData.REVISED.getGameData();
+    final Territory germany = territory("Germany", gameData);
+    final List<Unit> defending = infantry(gameData).create(1, germans(gameData));
+    defending.addAll(infantry(gameData).create(1, japanese(gameData)));
+
+    final AggregateResults results =
+        givenAlwaysHittingCalculator(gameData)
+            .calculate(
+                russians(gameData),
+                germans(gameData),
+                germany,
+                infantry(gameData).create(2, russians(gameData)),
+                defending,
+                List.of(),
+                TerritoryEffectHelper.getEffects(germany),
+                false,
+                1);
+
+    assertThat(results.getDrawPercent())
+        .as("both defenders hit, the Japanese one too: all four infantry die")
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Allied units on the attacking side take part but only the attacker's units fire")
+  void alliedAttackersDoNotFireWithoutAlliedAirIndependent() {
+    final GameData gameData = TestMapGameData.REVISED.getGameData();
+    final Territory germany = territory("Germany", gameData);
+    final List<Unit> attacking = infantry(gameData).create(1, russians(gameData));
+    attacking.addAll(infantry(gameData).create(1, british(gameData)));
+
+    final AggregateResults results =
+        givenAlwaysHittingCalculator(gameData)
+            .calculate(
+                russians(gameData),
+                germans(gameData),
+                germany,
+                attacking,
+                infantry(gameData).create(2, germans(gameData)),
+                List.of(),
+                TerritoryEffectHelper.getEffects(germany),
+                false,
+                1);
+
+    assertThat(results.getDefenderWinPercent())
+        .as("only the Russian infantry fires, as in a real battle, so one defender survives")
+        .isEqualTo(1.0);
+    assertThat(results.getAverageDefendingUnitsLeft()).isEqualTo(1.0);
+  }
+
+  private static BattleCalculator givenAlwaysHittingCalculator(final GameData gameData) {
+    final BattleCalculator calculator = new BattleCalculator(gameData);
+    calculator.setRandomSource(ScriptedRandomSource.alwaysHits());
+    return calculator;
   }
 }

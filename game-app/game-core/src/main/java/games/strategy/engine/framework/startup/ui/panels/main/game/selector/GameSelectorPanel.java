@@ -14,7 +14,6 @@ import games.strategy.engine.framework.startup.ui.IGamePropertiesCache;
 import games.strategy.engine.framework.ui.GameChooser;
 import games.strategy.engine.framework.ui.background.BackgroundTaskRunner;
 import games.strategy.triplea.settings.ClientSetting;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -45,7 +44,6 @@ import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
-import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -68,6 +66,7 @@ import org.triplea.swing.JLabelBuilder;
 import org.triplea.swing.ScrollableJPanel;
 import org.triplea.swing.SwingAction;
 import org.triplea.swing.SwingComponents;
+import org.triplea.swing.TrashIcon;
 import org.triplea.swing.WrappingText;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 import org.triplea.swing.jpanel.GridBagConstraintsFill;
@@ -149,6 +148,8 @@ public final class GameSelectorPanel extends JPanel implements Observer {
   private @Nullable GameData optionsGame;
   private boolean optionsEditable;
   private boolean optionsOfBot;
+  // the editors of the options shown, to show new values in; none for a game without its data
+  private @Nullable PropertiesUi shownRules;
 
   /** With Load game asking for the save in a file chooser. */
   public GameSelectorPanel(final GameSelectorModel model) {
@@ -341,16 +342,14 @@ public final class GameSelectorPanel extends JPanel implements Observer {
    * game joined, so editing keeps its place.
    */
   private void showOptions(final @Nullable GameData data, final boolean editable) {
-    final boolean ofBot = canChangeHostBotGameData();
-    if (data == optionsGame
-        && editable == optionsEditable
-        && ofBot == optionsOfBot
-        && options.getComponentCount() > 0) {
+    if (showsOptionsOf(data, editable)) {
       return;
     }
+    final boolean ofBot = canChangeHostBotGameData();
     optionsGame = data;
     optionsEditable = editable;
     optionsOfBot = ofBot;
+    shownRules = null;
     options.removeAll();
     // the tab names the options; this row has what can be done with them
     final JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEADING, 12, 0));
@@ -393,6 +392,7 @@ public final class GameSelectorPanel extends JPanel implements Observer {
         actions.add(ruleSetsButton);
       }
       final PropertiesUi rules = PropertiesUi.newGrouped(data.getProperties(), editable);
+      shownRules = rules;
       // as wide as the tab: the cards fill columns instead of scrolling sideways
       final ScrollableJPanel content = new ScrollableJPanel();
       content.setLayout(new BorderLayout());
@@ -409,6 +409,14 @@ public final class GameSelectorPanel extends JPanel implements Observer {
     showChangedRules();
     options.revalidate();
     options.repaint();
+  }
+
+  /** Whether the options shown are those of this game on this kind of screen. */
+  private boolean showsOptionsOf(final @Nullable GameData data, final boolean editable) {
+    return data == optionsGame
+        && editable == optionsEditable
+        && canChangeHostBotGameData() == optionsOfBot
+        && options.getComponentCount() > 0;
   }
 
   /**
@@ -518,7 +526,8 @@ public final class GameSelectorPanel extends JPanel implements Observer {
             .orElse(List.of());
     if (names.isEmpty()) {
       saved.add(
-          newHint("No rule sets yet. Change options, then name them above."),
+          // a label, not wrapping text: the popup takes its width from it and shows it whole
+          newLabelHint("No rule sets yet: change options, then name them."),
           buildGridRow(0, new Insets(0, 0, 0, 0)));
     }
     for (int i = 0; i < names.size(); i++) {
@@ -564,6 +573,12 @@ public final class GameSelectorPanel extends JPanel implements Observer {
     popup.pack();
   }
 
+  private static JComponent newLabelHint(final String text) {
+    final JLabel hint = new JLabel(text);
+    hint.setForeground(LookAndFeel.getSecondaryTextColor());
+    return hint;
+  }
+
   /**
    * Why the options cannot be kept under the name now, as the ✓'s hint: a set needs a name of its
    * own and options that differ from the map's.
@@ -598,7 +613,8 @@ public final class GameSelectorPanel extends JPanel implements Observer {
         .ifPresent(data -> gamePropertiesCache.saveRuleSet(data, name));
   }
 
-  private void useRuleSet(final String name) {
+  @VisibleForTesting
+  void useRuleSet(final String name) {
     Optional.ofNullable(model.getGameData())
         .ifPresent(data -> gamePropertiesCache.loadRuleSetInto(data, name));
     refreshOptions();
@@ -648,10 +664,20 @@ public final class GameSelectorPanel extends JPanel implements Observer {
     }
   }
 
-  /** Lays the options out again, eg after values were set behind the editors. */
+  /**
+   * Shows values set behind the editors, eg by a rule set: in the editors shown, so the tab keeps
+   * its scroll position and does not flicker; laid out again only for another game or screen.
+   */
   private void refreshOptions() {
-    optionsGame = null;
-    showOptions(model.getGameData(), canSelectLocalGameData());
+    final GameData data = model.getGameData();
+    final boolean editable = canSelectLocalGameData();
+    if (shownRules != null && showsOptionsOf(data, editable)) {
+      shownRules.refreshValues();
+      showChangedRules();
+    } else {
+      optionsGame = null;
+      showOptions(data, editable);
+    }
   }
 
   /** The map's picture, read in the background; the box stays quiet until then or without one. */
@@ -738,38 +764,6 @@ public final class GameSelectorPanel extends JPanel implements Observer {
 
   public void gameSelected(final Path gameFile) {
     BackgroundTaskRunner.runInBackground("Loading map...", () -> model.loadMap(gameFile));
-  }
-
-  /** A small trash can in the button's text color, for deleting a rule set. */
-  private static final class TrashIcon implements Icon {
-    private static final int SIZE = 14;
-
-    @Override
-    public void paintIcon(final Component component, final Graphics g, final int x, final int y) {
-      final Graphics2D g2 = (Graphics2D) g.create();
-      g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-      g2.setColor(component.getForeground());
-      g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      // the lid with its handle, then the can with two grooves
-      g2.drawLine(x + 2, y + 3, x + 12, y + 3);
-      g2.drawLine(x + 5, y + 3, x + 6, y + 1);
-      g2.drawLine(x + 6, y + 1, x + 8, y + 1);
-      g2.drawLine(x + 8, y + 1, x + 9, y + 3);
-      g2.drawRoundRect(x + 3, y + 4, 8, 9, 2, 2);
-      g2.drawLine(x + 6, y + 6, x + 6, y + 11);
-      g2.drawLine(x + 8, y + 6, x + 8, y + 11);
-      g2.dispose();
-    }
-
-    @Override
-    public int getIconWidth() {
-      return SIZE;
-    }
-
-    @Override
-    public int getIconHeight() {
-      return SIZE;
-    }
   }
 
   /**

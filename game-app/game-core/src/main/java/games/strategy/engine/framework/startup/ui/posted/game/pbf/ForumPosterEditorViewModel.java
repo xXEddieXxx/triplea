@@ -6,16 +6,15 @@ import com.google.common.base.Strings;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.properties.GameProperties;
-import games.strategy.engine.framework.startup.ui.posted.game.HelpTexts;
 import games.strategy.engine.framework.startup.ui.posted.game.pbf.test.post.SwingTestPostProgressDisplayFactory;
 import games.strategy.engine.framework.startup.ui.posted.game.pbf.test.post.TestPostAction;
 import games.strategy.engine.framework.ui.background.BackgroundTaskRunner;
 import games.strategy.engine.posted.game.pbf.IForumPoster;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
 import games.strategy.engine.posted.game.pbf.NodeBbForumPoster;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.Player;
 import games.strategy.engine.posted.game.pbf.NodeBbTokenGenerator;
-import games.strategy.triplea.UrlConstants;
 import games.strategy.triplea.settings.ClientSetting;
 import java.nio.CharBuffer;
 import java.util.Arrays;
@@ -72,6 +71,9 @@ class ForumPosterEditorViewModel {
 
   /** What the screen tells of the sign-in, eg whose it is or to sign in first. */
   @Getter private String signInText = "";
+
+  /** Whose the session on the chosen forum is, once the forum told; empty until then. */
+  @Getter private String signedInName = "";
 
   private ThreadChoice threadChoice = ThreadChoice.NEW;
   @Getter private String newThreadTitle = "";
@@ -175,8 +177,12 @@ class ForumPosterEditorViewModel {
   }
 
   String getForumUrl() {
-    // as the session and the token: any forum but the TripleA forum is the A&A forum here
-    return isTripleaForum() ? UrlConstants.TRIPLEA_FORUM : UrlConstants.AXIS_AND_ALLIES_FORUM;
+    return getForum().url();
+  }
+
+  /** The chosen forum: as the session and the token, any but the TripleA forum is the A&A one. */
+  NodeBbForum getForum() {
+    return isTripleaForum() ? NodeBbForum.TRIPLEA : NodeBbForum.AXIS_AND_ALLIES;
   }
 
   private boolean isDummyPassword(final char[] password) {
@@ -211,6 +217,7 @@ class ForumPosterEditorViewModel {
       // read once per forum: each read decrypts the setting, slowly on purpose
       keptToken = getTokenSetting().getValue().map(token -> token.length > 0).orElse(false);
       hasSession = sessionOf(chosen).isPresent();
+      signedInName = "";
       signInText = hasSession ? "Checking your sign-in..." : notSignedInText();
       threadChoice = defaultThreadChoice();
     }
@@ -237,9 +244,7 @@ class ForumPosterEditorViewModel {
   private String notSignedInText() {
     if (hasKeptToken()) {
       return "Not signed in: the turns go out with the login token kept from before."
-          + (getPlayByForumCategory() > 0
-              ? " Sign in on " + SIGN_IN_PAGE + " to start new threads."
-              : "");
+          + (hasGameCategory() ? " Sign in on " + SIGN_IN_PAGE + " to start new threads." : "");
     }
     return isTripleaForum()
         ? "Sign in first on "
@@ -301,12 +306,6 @@ class ForumPosterEditorViewModel {
     readyCallback.run();
   }
 
-  Iterable<String> getForumSelectionOptions() {
-    final Iterable<String> selections = NodeBbForumPoster.availablePosters();
-    Postconditions.assertState(selections.iterator().hasNext());
-    return selections;
-  }
-
   /**
    * Whether the game can start: signed in with a title for the new thread or an existing thread;
    * else on the A&amp;A forum with an existing thread and the login; else with an existing thread
@@ -337,11 +336,11 @@ class ForumPosterEditorViewModel {
 
   /** Whether TripleA can start the game's thread: signed in to a forum with a known category. */
   boolean canStartThread() {
-    return isSignedIn() && getPlayByForumCategory() > 0;
+    return isSignedIn() && hasGameCategory();
   }
 
-  private int getPlayByForumCategory() {
-    return isTripleaForum() ? NodeBbGameThreads.TRIPLEA_PLAY_BY_FORUM_CATEGORY : 0;
+  private boolean hasGameCategory() {
+    return !getForum().gameCategories().isEmpty();
   }
 
   /** Whether the game starts a new thread, when it starts. */
@@ -351,10 +350,6 @@ class ForumPosterEditorViewModel {
 
   boolean isNewThreadTitleValid() {
     return !newThreadTitle.isBlank();
-  }
-
-  String getForumProviderHelpText() {
-    return isTripleaForum() ? HelpTexts.TRIPLEA_FORUM : HelpTexts.AXIS_AND_ALLIES_DOT_ORG_FORUM;
   }
 
   boolean isForumPasswordValid() {
@@ -435,6 +430,7 @@ class ForumPosterEditorViewModel {
 
   /** The forum said whose the session is. */
   synchronized void signedInAs(final Player player) {
+    signedInName = player.username();
     signInText = "Signed in as " + player.username();
     readyCallback.run();
   }
@@ -445,8 +441,8 @@ class ForumPosterEditorViewModel {
    */
   synchronized void sessionRanOut() {
     hasSession = false;
-    (isTripleaForum() ? ClientSetting.tripleaForumSession : ClientSetting.aaForumSession)
-        .setValueAndFlush(null);
+    signedInName = "";
+    getForum().session().setValueAndFlush(null);
     signInText = "Your sign-in ran out. Sign in again on " + SIGN_IN_PAGE + ".";
     readyCallback.run();
   }
@@ -460,9 +456,7 @@ class ForumPosterEditorViewModel {
   /** The chosen forum with the player's session, to ask and post as the player; empty without. */
   Optional<NodeBbGameThreads> newSessionClient() {
     return sessionOf(forumSelection)
-        .map(
-            session ->
-                NodeBbGameThreads.withSession(getForumUrl(), getPlayByForumCategory(), session));
+        .map(session -> NodeBbGameThreads.withSession(getForum(), session));
   }
 
   /**

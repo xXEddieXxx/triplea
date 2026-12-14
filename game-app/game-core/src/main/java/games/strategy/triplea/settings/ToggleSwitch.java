@@ -16,9 +16,10 @@ import javax.swing.UIManager;
 /**
  * An on/off switch as settings pages show them: a rounded track, filled in the theme's accent color
  * while on, with a knob at the side of the current state. It is still a check box, so the space bar
- * toggles it and screen readers announce it as one; its name comes from the label set for it.
+ * toggles it and screen readers announce it as one; its name comes from the label set for it. Also
+ * the control of an on/off {@link MapSetting}, so the In game page has one kind of switch.
  */
-final class ToggleSwitch extends JCheckBox {
+public final class ToggleSwitch extends JCheckBox {
   @Serial private static final long serialVersionUID = -4598810326361592457L;
 
   private static final int TRACK_WIDTH = 48;
@@ -26,7 +27,7 @@ final class ToggleSwitch extends JCheckBox {
   private static final int KNOB_SIZE = 22;
   private static final int FOCUS_WIDTH = 2;
 
-  ToggleSwitch() {
+  public ToggleSwitch() {
     setOpaque(false);
     setBorderPainted(false);
     setFocusPainted(false);

@@ -8,21 +8,23 @@ import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GameDataEvent;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.events.GameDataChangeListener;
+import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.GridLayout;
 import java.awt.Image;
+import java.io.Serial;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import javax.annotation.Nullable;
 import javax.swing.ImageIcon;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -31,9 +33,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellRenderer;
-import javax.swing.table.TableColumn;
 
 class TechnologyPanel extends JPanel implements GameDataChangeListener {
+  private static final String TECHNOLOGY_COLUMN_TOOL_TIP =
+      "Technologies: a check for each nation that has one, – for one it has not yet";
 
   private final Map<GamePlayer, ImageIcon> mapPlayerImage = new HashMap<>();
   protected GameData gameData;
@@ -56,33 +59,84 @@ class TechnologyPanel extends JPanel implements GameDataChangeListener {
   }
 
   private JTable createTechTable() {
-    final JTable techTable = new JTable(techModel);
-    techTable.getTableHeader().setReorderingAllowed(false);
-    techTable.getColumnModel().getColumn(0).setPreferredWidth(500);
-    // show icons for players:
-    final TableCellRenderer componentRenderer = new JComponentTableCellRenderer();
+    final SidePanelTable techTable =
+        new SidePanelTable(
+            techModel,
+            SwingConstants.CENTER,
+            column -> column == 0 ? TECHNOLOGY_COLUMN_TOOL_TIP : techModel.getColumnName(column),
+            row -> false);
+    techTable
+        .getColumnModel()
+        .getColumn(0)
+        .setCellRenderer(SidePanelTable.newShorteningRenderer(TechnologyPanel::abbreviation));
+    final TableCellRenderer markRenderer = new MarkRenderer();
     for (int columnId = 1; columnId < techTable.getColumnCount(); columnId++) {
-      final TableColumn column = techTable.getColumnModel().getColumn(columnId);
-      column.setHeaderRenderer(componentRenderer);
-      final String player = techTable.getColumnName(columnId);
-      final JLabel value = new JLabel("", getIcon(player).orElse(null), SwingConstants.CENTER);
-      value.setToolTipText(player);
-      column.setHeaderValue(value);
+      final int column = columnId;
+      getIcon(techModel.getColumnName(column))
+          .ifPresent(flag -> techTable.setHeaderIcon(column, flag));
+      techTable.getColumnModel().getColumn(column).setCellRenderer(markRenderer);
     }
-    // show tooltip for technology names
-    final TableCellRenderer techNameComponentRenderer = new TechNameComponentRenderer();
-    final TableColumn techNameColumn = techTable.getColumnModel().getColumn(0);
-    techNameColumn.setHeaderRenderer(techNameComponentRenderer);
-    techNameColumn.setCellRenderer(techNameComponentRenderer);
     return techTable;
   }
 
-  static final class TechNameComponentRenderer extends DefaultTableCellRenderer {
-    @Override
-    public void setValue(Object aValue) {
-      setToolTipText(aValue.toString());
-      super.setValue(aValue);
+  /**
+   * A technology's name shortened for a narrow side panel: the initials of several words ("Long
+   * Range Aircraft" as "LRA", a word in capitals whole: "AA Radar" as "AAR"), a long single word
+   * cut ("Paratroopers" as "Para.").
+   */
+  static String abbreviation(final String name) {
+    final String[] words = name.trim().split("[\\s_]+");
+    if (words.length == 1) {
+      return name.length() <= 8 ? name : name.substring(0, 4) + ".";
     }
+    final StringBuilder initials = new StringBuilder();
+    for (final String word : words) {
+      initials.append(
+          word.equals(word.toUpperCase(Locale.ROOT))
+              ? word
+              : word.substring(0, 1).toUpperCase(Locale.ROOT));
+    }
+    return initials.toString();
+  }
+
+  /** Shows whether a nation has a technology as a mark: a painted check yes, a quiet – no. */
+  static final class MarkRenderer extends DefaultTableCellRenderer {
+    @Serial private static final long serialVersionUID = 1L;
+
+    @Override
+    public Component getTableCellRendererComponent(
+        final JTable table,
+        final Object value,
+        final boolean selected,
+        final boolean focused,
+        final int row,
+        final int column) {
+      super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+      setText(markOf(String.valueOf(value)));
+      final Color color =
+          SIGN_TECH_NOT_ENABLED.equals(value)
+              ? LookAndFeel.getSecondaryTextColor()
+              : selected ? table.getSelectionForeground() : table.getForeground();
+      setForeground(color);
+      setIcon(
+          SIGN_TECH_ENABLED.equals(value)
+              ? MarkIcon.newCheck(color, table.getFont().getSize() + 2)
+              : null);
+      setToolTipText(table.getColumnName(column) + ": " + table.getValueAt(row, 0));
+      return this;
+    }
+  }
+
+  /**
+   * The text shown for a cell of the model: none for a technology, which shows a painted check, –
+   * for none, else the value.
+   */
+  static String markOf(final String value) {
+    return switch (value) {
+      case SIGN_TECH_ENABLED -> "";
+      case SIGN_TECH_NOT_ENABLED -> "–";
+      default -> value;
+    };
   }
 
   public void setGameData(final GameData data) {
@@ -124,19 +178,6 @@ class TechnologyPanel extends JPanel implements GameDataChangeListener {
   private void setIconIfNeeded() {
     for (final GamePlayer p : gameData.getPlayerList().getPlayers()) {
       getIcon(p);
-    }
-  }
-
-  static class JComponentTableCellRenderer implements TableCellRenderer {
-    @Override
-    public Component getTableCellRendererComponent(
-        final JTable table,
-        final Object value,
-        final boolean isSelected,
-        final boolean hasFocus,
-        final int row,
-        final int column) {
-      return (JComponent) value;
     }
   }
 

@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.DefaultListCellRenderer;
@@ -92,6 +93,17 @@ public class PlayerChatRenderer extends DefaultListCellRenderer {
     try (GameData.Unlocker ignored = game.getData().acquireReadLock()) {
       return game.getData().getPlayerList();
     }
+  }
+
+  /** The nations a player of the chat plays, none for an observer. */
+  public Set<String> nationsOf(final String userName) {
+    return playerMap.getOrDefault(userName, Set.of());
+  }
+
+  /** The small flags of the nations a player of the chat plays in a row, none for an observer. */
+  public Optional<Icon> flagsOf(final String userName) {
+    final List<Icon> icons = iconMap.getOrDefault(userName, List.of());
+    return icons.isEmpty() ? Optional.empty() : Optional.of(new CompositeIcon(icons));
   }
 
   int getMaxIconCounter() {

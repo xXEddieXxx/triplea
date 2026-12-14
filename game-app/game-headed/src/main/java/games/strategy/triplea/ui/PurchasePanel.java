@@ -118,7 +118,7 @@ public class PurchasePanel extends ActionPanel {
         () -> {
           removeAll();
           actionLabel.setText(gamePlayer.getName() + " production");
-          add(SwingComponents.leftBox(actionLabel));
+          add(actionLabel);
 
           buyButton.setText(BUY);
           add(newButtonRow(buyButton, createDoneButton()));

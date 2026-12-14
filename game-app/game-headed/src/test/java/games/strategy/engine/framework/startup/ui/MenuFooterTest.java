@@ -15,7 +15,7 @@ import org.triplea.http.client.latest.version.LatestVersionResponse;
 import org.triplea.http.client.latest.version.LatestVersionResponse.RecommendedAction;
 
 final class MenuFooterTest {
-  @DisplayName("The menu's footer points to a newer version only when the lobby recommends one")
+  @DisplayName("The version's corner points to a newer version only when the lobby recommends one")
   @Test
   void newVersionLinkOnlyWhenRecommended() {
     final MenuFooter upToDate = givenFooter();
@@ -30,7 +30,7 @@ final class MenuFooterTest {
   }
 
   private static MenuFooter givenFooter() {
-    return new MenuFooter(I18nEngineFramework.get(), "Tip: a tip", "Version 1.0", Optional::empty);
+    return new MenuFooter(I18nEngineFramework.get(), "Version 1.0", Optional::empty);
   }
 
   private static LatestVersionResponse givenResponse(final RecommendedAction action) {

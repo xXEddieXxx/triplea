@@ -4,7 +4,6 @@ import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.map.download.MapPreviews;
 import games.strategy.engine.framework.map.download.MapPreviews.Size;
-import games.strategy.engine.framework.map.file.system.loader.InstalledMapsListing;
 import games.strategy.engine.lobby.crossplay.CrossplayCards.GamesSection;
 import games.strategy.engine.lobby.crossplay.CrossplayCards.LobbySection;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.ActivePlayer;
@@ -12,11 +11,19 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.ActivePlayers;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Friend;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Game;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Report;
+import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Username;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Column;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Glyph;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Surface;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Tone;
+import games.strategy.engine.lobby.ui.ChatTabs;
+import games.strategy.engine.lobby.ui.GameBoard;
+import games.strategy.engine.lobby.ui.GameBoard.Entry;
+import games.strategy.engine.lobby.ui.OnlineUi;
+import games.strategy.engine.lobby.ui.OnlineUi.Column;
+import games.strategy.engine.lobby.ui.OnlineUi.Glyph;
+import games.strategy.engine.lobby.ui.OnlineUi.Surface;
+import games.strategy.engine.lobby.ui.OnlineUi.Tone;
+import games.strategy.engine.lobby.ui.WarRoom;
+import games.strategy.engine.lobby.ui.WarRoom.Area;
+import games.strategy.engine.lobby.ui.WarRoom.AreaSwitch;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -30,13 +37,14 @@ import java.awt.event.KeyEvent;
 import java.io.Serial;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -57,31 +65,28 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
-import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
-import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.swing.SwingAction;
 
 /**
- * What a signed-in player sees and does on the TripleA Mobile server, laid out as the mobile app's
- * Online screen: one column of cards in the middle of the window under the tabs Games (the player's
- * own: invitations, your turn, waiting, setting up, finished), Lobby (open, full and running games,
- * with a search, filters and the lobby's chat folded below) and Friends (requests, online, offline,
- * blocked). A round button at the bottom right starts something new: a game, or a friend request. A
- * game opens as a page of its own ({@link CrossplayGamePanel}), a friend as the private chat with
- * them; the arrow at the top goes back to the tabs.
+ * What a signed-in player sees and does on the TripleA Mobile server, laid out as a {@link
+ * WarRoom}: the chats on the left (the lobby's, the open game's and the private ones as tabs), the
+ * board in the middle, the friends on the right. The board has two areas, switched in the bar:
+ * Games, the player's own (the games where it is the player's move as tiles, then invitations,
+ * waiting, setting up, and finished and the archive folded), and Lobby, the games to join or watch
+ * as tables. A game opens as a page in the middle ({@link CrossplayGamePanel}), a profile, the top
+ * players and the account as pages too; the arrow goes back. The right column has the friend
+ * requests, the friends online and offline, the blocked players and who was active in the last
+ * hour, as the server tells them.
  *
- * <p>Who is active, the player's own profile, the leaderboard, the account and logging out are in
- * the bar of the screen ({@link #newAccountActions}).
+ * <p>The bar of the screen gets the switch and the search ({@link #newBarMiddle}), Join by code,
+ * New game and the player's picture and name with the menu of profile, top players, account and Log
+ * out ({@link #newAccountActions}).
  */
 @Slf4j
 final class CrossplayBrowser extends JPanel {
@@ -90,25 +95,18 @@ final class CrossplayBrowser extends JPanel {
   /** The lobby's chat, open to everyone signed in. */
   @VisibleForTesting static final String LOBBY_CHANNEL = "lobby";
 
-  private static final String TABS_PAGE = "tabs";
+  private static final String AREAS_PAGE = "areas";
   private static final String GAME_PAGE = "game";
-  private static final String CHAT_PAGE = "chat";
+  private static final String PLAYER_PAGE = "player ";
   private static final String BACK_KEY = "back";
-  private static final int GAMES_TAB = 0;
-  private static final int FRIENDS_TAB = 2;
-  private static final int AVATAR_SIZE = 40;
-  private static final int OWN_AVATAR_SIZE = 30;
-  private static final int THUMB_SIZE = 52;
-  private static final int GAP = 8;
+  private static final int AVATAR_SIZE = 32;
+  private static final int OWN_AVATAR_SIZE = 28;
+  private static final int COMPACT_AVATAR_SIZE = 36;
+  private static final List<String> LOBBY_COLUMNS =
+      List.of("Game", "Seats", "Pace", "Rated", "Host");
 
   /** A game open on TripleA's board, with the chat across the bottom of its window. */
   private record Board(CrossplayTable table, CrossplayChat chat) {}
-
-  /** Room below the last card, so that the round button never hides it. */
-  private static final int ROOM_FOR_BUTTON = 80;
-
-  @Getter(onMethod_ = @VisibleForTesting, value = AccessLevel.PACKAGE)
-  private final JTabbedPane tabs = new JTabbedPane();
 
   private final transient CrossplaySession session;
   private final transient CrossplaySocket socket;
@@ -119,27 +117,42 @@ final class CrossplayBrowser extends JPanel {
   private final transient Map<String, Board> playing = new HashMap<>();
   private final transient CrossplayPlayerIcons icons;
   private final transient CrossplayProfiles profiles;
-  private final transient MapPreviews previews = new MapPreviews(Size.ROW);
+  private final transient MapPreviews tilePreviews = new MapPreviews(Size.TILE);
+  private final transient MapPreviews rowPreviews = new MapPreviews(Size.ROW);
   private final CrossplayGamePanel gamePanel;
+  private final ChatTabs chats = new ChatTabs();
   private final CrossplayChat lobbyChat;
-  private final CrossplayChat privateChat;
+  private final CrossplayChat gameChat;
+
+  /** The private chats with friends that have a tab, by the friend's name. */
+  private final Map<String, CrossplayChat> privateChats = new HashMap<>();
+
+  private final AreaSwitch areas = new AreaSwitch(this::showArea);
+  private final JTextField search =
+      WarRoom.newSearch("Find a game, map or player", this::rebuildBoards);
+
+  /** The pages about players that are open, the newest first; the arrow goes back one. */
+  private final Deque<JComponent> playerPages = new ArrayDeque<>();
+
+  /** The page below the pages about players: the areas or a game. */
+  private String shownPage = AREAS_PAGE;
+
   private final JComponent gamePage;
-  private final JComponent chatPage;
   private final CardLayout pages = new CardLayout();
   private final JPanel content = new JPanel(pages);
-  private final Column games = new Column();
-  private final Column lobby = new Column();
-  private final Column friends = new Column();
-  private final JTextField lobbySearch = new JTextField();
+  private final CardLayout areaPages = new CardLayout();
+  private final JPanel areaPanel = new JPanel(areaPages);
+  private final Column games = new Column(GameBoard.MAX_WIDTH);
+  private final Column lobby = new Column(GameBoard.MAX_WIDTH);
+  private final Column people = new Column();
+  private final JPanel compactPeople = new JPanel();
   private final JCheckBoxMenuItem showOpen = new JCheckBoxMenuItem("Open", true);
   private final JCheckBoxMenuItem showFull = new JCheckBoxMenuItem("Full", true);
   private final JCheckBoxMenuItem showRunning = new JCheckBoxMenuItem("Running", true);
   private final JCheckBoxMenuItem hidePassworded =
       new JCheckBoxMenuItem("Hide password games", false);
-  private final JButton filters = CrossplayUi.newIconButton(Glyph.TUNE, "Filters");
-  private final JLabel chatTitle = CrossplayUi.newTitle("");
-  private final JButton activePlayers = new JButton();
-  private final JButton ownProfile = new JButton();
+  private final JButton filters = new JButton("Filters", OnlineUi.newIcon(Glyph.TUNE, 18));
+  private @Nullable JButton accountButton;
   private transient Lists lists = Lists.EMPTY;
   private transient Map<String, String> pictureUrls = Map.of();
 
@@ -152,7 +165,7 @@ final class CrossplayBrowser extends JPanel {
   /** The archived games, see {@link CrossplayMemory#archive}. */
   private transient Map<String, Long> archive;
 
-  /** The game whose page is open; none on the tabs. */
+  /** The game whose page is open; none on the areas. */
   private @Nullable String openGameId;
 
   /** The lists of the server, as it sent them. */
@@ -168,8 +181,7 @@ final class CrossplayBrowser extends JPanel {
 
   /**
    * @param mapPictures The preview pictures of the installed maps by their normalized names, see
-   *     {@link games.strategy.engine.lobby.client.ui.CardList#installedMapPictures}; read once in
-   *     the background.
+   *     {@link GameBoard#installedMapPictures}; read once in the background.
    * @param refresh Reads the lists again, soon; they come back through {@link #show}.
    * @param signedOut Runs on the event thread when the sign-in ends by the player's own doing: Log
    *     out, or the account was deleted.
@@ -191,37 +203,38 @@ final class CrossplayBrowser extends JPanel {
     this.memory = memory;
     archive = memory.archive(session.getUsername());
     icons = new CrossplayPlayerIcons(session, this::iconsChanged);
-    profiles = new CrossplayProfiles(this, session, icons, refresh, signedOut, this::report);
-    lobbyChat = CrossplayChat.newFolded(session, socket, icons, profiles::showProfile);
-    privateChat = CrossplayChat.newPage(session, socket, icons, profiles::showProfile);
+    profiles =
+        new CrossplayProfiles(
+            this::showPlayerPage,
+            session,
+            icons,
+            refresh,
+            signedOut,
+            this::report,
+            game -> GameBoard.pictureOf(pictureUrls, game.mapName(), game.gameName()));
+    lobbyChat = CrossplayChat.newTab(session, socket, icons, profiles::showProfile, chats, "Lobby");
+    gameChat = CrossplayChat.newTab(session, socket, icons, profiles::showProfile, chats, "Game");
     gamePanel =
         new CrossplayGamePanel(
             session,
             icons,
-            CrossplayChat.newFolded(session, socket, icons, profiles::showProfile),
+            gameChat,
             refresh,
             profiles::showProfile,
-            this::showTabs,
+            this::showAreas,
             this::pictureUrl,
             viewSave,
             this::play);
 
-    tabs.putClientProperty("JTabbedPane.tabAreaAlignment", "center");
-    tabs.putClientProperty("JTabbedPane.minimumTabWidth", 130);
-    tabs.addTab("Games", CrossplayUi.withFloating(CrossplayUi.newScroll(games), newPlusButton()));
-    tabs.addTab("Lobby", newLobbyTab());
-    tabs.addTab(
-        "Friends", CrossplayUi.withFloating(CrossplayUi.newScroll(friends), newAddFriendButton()));
-    // the lobby's chat stays at the bottom whichever tab is shown
-    final JPanel tabsPage = new JPanel(new BorderLayout());
-    tabsPage.add(tabs, BorderLayout.CENTER);
-    tabsPage.add(CrossplayUi.newBottomBar(lobbyChat), BorderLayout.SOUTH);
-    content.add(tabsPage, TABS_PAGE);
-    gamePage = newSubPage(CrossplayUi.newTitle("Online game"), gamePanel);
-    chatPage = newSubPage(chatTitle, CrossplayUi.centered(withBottomRoom(privateChat)));
+    areaPanel.add(OnlineUi.newScroll(games), Area.GAMES.name());
+    areaPanel.add(newLobbyArea(), Area.LOBBY.name());
+    content.add(areaPanel, AREAS_PAGE);
+    gamePage = newSubPage(OnlineUi.newTitle("Online game"), gamePanel, this::showAreas);
     content.add(gamePage, GAME_PAGE);
-    content.add(chatPage, CHAT_PAGE);
-    add(content, BorderLayout.CENTER);
+    compactPeople.setLayout(new BoxLayout(compactPeople, BoxLayout.Y_AXIS));
+    add(
+        new WarRoom(chats, content, OnlineUi.newScroll(people), OnlineUi.newScroll(compactPeople)),
+        BorderLayout.CENTER);
     lobbyChat.open(LOBBY_CHANNEL);
     rebuild();
 
@@ -240,29 +253,8 @@ final class CrossplayBrowser extends JPanel {
             });
   }
 
-  private JComponent newLobbyTab() {
-    lobbySearch.putClientProperty("JTextField.placeholderText", "Game, map or player");
-    lobbySearch.putClientProperty("JTextField.showClearButton", true);
-    lobbySearch.putClientProperty("FlatLaf.style", "arc: 999; margin: 4,10,4,6");
-    lobbySearch
-        .getDocument()
-        .addDocumentListener(
-            new DocumentListener() {
-              @Override
-              public void insertUpdate(final DocumentEvent e) {
-                rebuildLobby();
-              }
-
-              @Override
-              public void removeUpdate(final DocumentEvent e) {
-                rebuildLobby();
-              }
-
-              @Override
-              public void changedUpdate(final DocumentEvent e) {
-                rebuildLobby();
-              }
-            });
+  /** The Lobby area: the filters at the top right, the games to join or watch as tables. */
+  private JComponent newLobbyArea() {
     final JPopupMenu filterMenu = new JPopupMenu();
     Stream.of(showOpen, showFull, showRunning, hidePassworded)
         .forEach(
@@ -270,68 +262,24 @@ final class CrossplayBrowser extends JPanel {
               item.addActionListener(e -> rebuildLobby());
               filterMenu.add(item);
             });
+    LookAndFeel.setBorderlessButtonStyle(filters);
     filters.addActionListener(e -> filterMenu.show(filters, 0, filters.getHeight()));
-    final JPanel bar = new JPanel(new BorderLayout(8, 0));
-    bar.setBorder(BorderFactory.createEmptyBorder(10, 0, 4, 0));
-    bar.add(lobbySearch, BorderLayout.CENTER);
-    bar.add(filters, BorderLayout.EAST);
-
-    final JPanel tab = new JPanel(new BorderLayout());
-    tab.add(CrossplayUi.centered(bar), BorderLayout.NORTH);
-    tab.add(CrossplayUi.withFloating(CrossplayUi.newScroll(lobby), newPlusButton()));
-    return tab;
+    return OnlineUi.newScroll(lobby);
   }
 
-  private static JComponent withBottomRoom(final JComponent component) {
-    final JPanel holder = new JPanel(new BorderLayout());
-    holder.setBorder(BorderFactory.createEmptyBorder(4, 0, 12, 0));
-    holder.add(component);
-    return holder;
-  }
-
-  /** The + of the Games and Lobby tabs: a new game, or one by its invite code. */
-  private JButton newPlusButton() {
-    final JButton plus =
-        CrossplayUi.newFloatingButton(Glyph.PLUS, "New game or join with code", "");
-    final JPopupMenu menu = new JPopupMenu();
-    menu.add("New game")
-        .addActionListener(e -> CrossplayNewGame.showNewGame(this, session, this::showOwnGame));
-    menu.add("Join with code")
-        .addActionListener(e -> CrossplayNewGame.showJoinByCode(this, session, this::showOwnGame));
-    plus.addActionListener(e -> menu.show(plus, 0, -menu.getPreferredSize().height));
-    return plus;
-  }
-
-  private JButton newAddFriendButton() {
-    final JButton add = CrossplayUi.newFloatingButton(Glyph.PLUS, "Add friend", "Add friend");
-    add.addActionListener(
-        e ->
-            Optional.ofNullable(
-                    JOptionPane.showInputDialog(
-                        this, "Username", "Add friend", JOptionPane.PLAIN_MESSAGE))
-                .ifPresent(this::addFriend));
-    return add;
-  }
-
-  /** Sends a friend request; what the server says shows above the friends. */
-  @VisibleForTesting
-  void addFriend(final String typed) {
-    final String name = typed.strip();
-    if (!name.isEmpty()) {
-      sendAboutFriends(
-          (api, token) -> api.requestFriend(token, new Username(name)),
-          "Request sent to " + name + ".");
-    }
-  }
-
-  /** A page in place of the tabs: an arrow back and a title above the content. */
-  private JComponent newSubPage(final JComponent title, final JComponent body) {
+  /**
+   * A page in place of the areas: an arrow back and a title above the content.
+   *
+   * @param back What the arrow and Escape do.
+   */
+  private static JComponent newSubPage(
+      final JComponent title, final JComponent body, final Runnable back) {
     final JPanel header = new JPanel(new BorderLayout(8, 0));
     header.setBorder(BorderFactory.createEmptyBorder(8, 0, 4, 0));
-    header.add(CrossplayUi.newIconButton(Glyph.BACK, "Back", this::showTabs), BorderLayout.WEST);
+    header.add(OnlineUi.newIconButton(Glyph.BACK, "Back", back), BorderLayout.WEST);
     header.add(title, BorderLayout.CENTER);
     final JPanel page = new JPanel(new BorderLayout());
-    page.add(CrossplayUi.centered(header), BorderLayout.NORTH);
+    page.add(OnlineUi.centered(header), BorderLayout.NORTH);
     page.add(body, BorderLayout.CENTER);
     // it takes the focus when it opens: Escape is then its own, not the screen's, which leaves the
     // screen and with it the sign-in
@@ -346,7 +294,7 @@ final class CrossplayBrowser extends JPanel {
                 () -> {
                   if (escapeGoesBack(
                       KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner())) {
-                    showTabs();
+                    back.run();
                   }
                 }));
     return page;
@@ -358,6 +306,58 @@ final class CrossplayBrowser extends JPanel {
     return !(focusOwner instanceof JTextComponent text
         && text.isEditable()
         && !text.getText().isEmpty());
+  }
+
+  @VisibleForTesting
+  AreaSwitch getAreas() {
+    return areas;
+  }
+
+  /** Whether the areas show, not a page in their place. */
+  @VisibleForTesting
+  boolean areasShown() {
+    return areaPanel.isVisible();
+  }
+
+  /** For the middle of the screen's bar: Games | Lobby and the search. */
+  JComponent newBarMiddle() {
+    return WarRoom.newBarMiddle(areas, search);
+  }
+
+  /**
+   * For the right end of the screen's bar: Join by code, New game, and the player's picture and
+   * name, whose menu has the profile, the leaderboard, the account and Log out.
+   */
+  JComponent newAccountActions() {
+    final JButton byCode = new JButton("Join by code", OnlineUi.newIcon(Glyph.KEY, 18));
+    LookAndFeel.setBorderlessButtonStyle(byCode);
+    byCode.setToolTipText("Join a game whose invite code you have");
+    byCode.addActionListener(
+        e -> CrossplayNewGame.showJoinByCode(this, session, this::showOwnGame));
+    final JButton newGame = new JButton("New game", OnlineUi.newIcon(Glyph.PLUS, 18));
+    LookAndFeel.setPrimaryButtonStyle(newGame);
+    newGame.addActionListener(e -> CrossplayNewGame.showNewGame(this, session, this::showOwnGame));
+
+    final JPopupMenu menu = new JPopupMenu();
+    menu.add("Profile").addActionListener(e -> profiles.showProfile(session.getUsername()));
+    menu.add("Top players").addActionListener(e -> profiles.showLeaderboard());
+    menu.add("Account").addActionListener(e -> profiles.showAccount());
+    menu.addSeparator();
+    menu.add("Log out").addActionListener(e -> signedOut.run());
+    final JButton account =
+        WarRoom.newAccountButton(
+            icons.avatar(session.getUsername(), OWN_AVATAR_SIZE),
+            session.getUsername(),
+            session.getUsername(),
+            menu);
+    final JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+    actions.setOpaque(false);
+    actions.add(byCode);
+    actions.add(newGame);
+    actions.add(account);
+    accountButton = account;
+    WarRoom.shortenWhenNarrow(this, byCode, account);
+    return actions;
   }
 
   /**
@@ -381,7 +381,7 @@ final class CrossplayBrowser extends JPanel {
                   session,
                   socket,
                   game,
-                  CrossplayUi.newBottomBar(chat),
+                  OnlineUi.newBottomBar(chat),
                   why ->
                       JOptionPane.showMessageDialog(
                           this, why, "The board could not open", JOptionPane.WARNING_MESSAGE),
@@ -405,124 +405,88 @@ final class CrossplayBrowser extends JPanel {
 
   private void openGame(final Game game) {
     openGameId = game.id();
+    gameChat.tab().ifPresent(tab -> tab.setTitle(CrossplayCards.title(game)));
     gamePanel.show(game);
-    pages.show(content, GAME_PAGE);
+    // the game's chat in front, for who holds a seat
+    gameChat.tab().ifPresent(ChatTabs.Tab::select);
+    showPage(GAME_PAGE);
     gamePage.requestFocusInWindow();
   }
 
+  /** The private chat with a friend as a tab of the chats, which come into view. */
   private void openChat(final Friend friend) {
-    chatTitle.setText(friend.username());
-    chatTitle.setIcon(icons.avatar(friend.username(), OWN_AVATAR_SIZE));
-    chatTitle.setIconTextGap(10);
-    Optional.ofNullable(friend.channel()).ifPresent(privateChat::open);
-    pages.show(content, CHAT_PAGE);
-    chatPage.requestFocusInWindow();
+    final String name = friend.username();
+    final String channel = friend.channel();
+    if (channel == null) {
+      return;
+    }
+    final CrossplayChat chat =
+        privateChats.computeIfAbsent(
+            name,
+            friendName -> {
+              final CrossplayChat opened =
+                  CrossplayChat.newTab(
+                      session, socket, icons, profiles::showProfile, chats, "@ " + friendName);
+              opened
+                  .tab()
+                  .ifPresent(
+                      tab ->
+                          tab.withClose(
+                              () -> {
+                                privateChats.remove(friendName);
+                                opened.dispose();
+                              }));
+              return opened;
+            });
+    chat.open(channel);
+    chat.tab().ifPresent(ChatTabs.Tab::select);
+    chats.dock().showChat();
   }
 
-  /** Back from a game or a chat. */
-  private void showTabs() {
+  /** Back from a game to the areas. */
+  private void showAreas() {
     openGameId = null;
     gamePanel.clear();
-    // a private chat that is not shown is not read: the friend's new messages count as unread
-    privateChat.close();
-    pages.show(content, TABS_PAGE);
+    showPage(AREAS_PAGE);
     refresh.run();
   }
 
+  /** The player chose an area in the bar: it shows in place of any page. */
+  private void showArea(final Area area) {
+    if (!AREAS_PAGE.equals(shownPage) || !playerPages.isEmpty()) {
+      showAreas();
+    }
+    areaPages.show(areaPanel, area.name());
+  }
+
+  /** The areas or a game, in place of the pages about players. */
+  private void showPage(final String page) {
+    playerPages.forEach(content::remove);
+    playerPages.clear();
+    shownPage = page;
+    pages.show(content, page);
+  }
+
   /**
-   * For the bar of the screen: who is active (a click lists them), and the player's own picture,
-   * whose menu has the profile, the leaderboard, the account and Log out.
+   * A page about players, eg a profile, over the page that is shown; its arrow and Escape go back
+   * to that page.
    */
-  JComponent newAccountActions() {
-    activePlayers.setIcon(CrossplayUi.newIcon(Glyph.PERSON, 20));
-    activePlayers.setToolTipText("Active players");
-    LookAndFeel.setBorderlessButtonStyle(activePlayers);
-    activePlayers.addActionListener(e -> showActivePlayers());
-
-    ownProfile.setIcon(icons.avatar(session.getUsername(), OWN_AVATAR_SIZE));
-    ownProfile.setToolTipText(session.getUsername());
-    ownProfile.getAccessibleContext().setAccessibleName("Menu of " + session.getUsername());
-    LookAndFeel.setBorderlessButtonStyle(ownProfile);
-    final JPopupMenu menu = new JPopupMenu();
-    menu.add("Profile").addActionListener(e -> profiles.showProfile(session.getUsername()));
-    menu.add("Top players").addActionListener(e -> profiles.showLeaderboard());
-    menu.add("Account").addActionListener(e -> profiles.showAccount());
-    menu.addSeparator();
-    menu.add("Log out").addActionListener(e -> signedOut.run());
-    ownProfile.addActionListener(
-        e ->
-            menu.show(
-                ownProfile,
-                ownProfile.getWidth() - menu.getPreferredSize().width,
-                ownProfile.getHeight()));
-
-    final JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 4, 0));
-    actions.setOpaque(false);
-    actions.add(activePlayers);
-    actions.add(ownProfile);
-    return actions;
+  private void showPlayerPage(final String title, final JComponent body) {
+    final JComponent page = newSubPage(OnlineUi.newTitle(title), body, this::backFromPlayerPage);
+    playerPages.push(page);
+    content.add(page, playerPageName());
+    pages.show(content, playerPageName());
+    page.requestFocusInWindow();
   }
 
-  /** As the app's sheet: who was here in the last hour, with Add friend for strangers. */
-  private void showActivePlayers() {
-    final ActivePlayers active = lists.players();
-    final Column column = new Column();
-    column.addRow(CrossplayUi.newHeading("Active players"));
-    if (active.total() > active.players().size()) {
-      column.addRow(
-          CrossplayUi.newQuietText(active.players().size() + " of " + active.total() + " shown"));
-    }
-    final Set<String> known =
-        Stream.concat(
-                Stream.of(session.getUsername()), lists.friends().stream().map(Friend::username))
-            .collect(Collectors.toSet());
-    final JPopupMenu popup = new JPopupMenu();
-    active
-        .players()
-        .forEach(
-            player -> {
-              column.addRow(newActivePlayerRow(player, known.contains(player.username()), popup));
-              column.addGap(4);
-            });
-    final JScrollPane scroll = CrossplayUi.newScroll(column);
-    scroll.setPreferredSize(
-        new Dimension(360, Math.min(420, column.getPreferredSize().height + 8)));
-    popup.add(scroll);
-    popup.show(activePlayers, activePlayers.getWidth() - 360, activePlayers.getHeight());
+  private void backFromPlayerPage() {
+    content.remove(playerPages.pop());
+    pages.show(content, playerPages.isEmpty() ? shownPage : playerPageName());
   }
 
-  private JComponent newActivePlayerRow(
-      final ActivePlayer player, final boolean known, final JPopupMenu popup) {
-    icons.learn(player.username(), player.icon());
-    final Surface row =
-        new Surface(new BorderLayout(10, 0), UIManager.getColor("PopupMenu.background"));
-    row.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-    row.withAction(
-        "Profile of " + player.username(),
-        () -> {
-          popup.setVisible(false);
-          profiles.showProfile(player.username());
-        });
-    row.add(
-        new JLabel(
-            avatar(
-                player.username(),
-                player.online() ? CrossplayIcons.ONLINE : CrossplayIcons.OFFLINE)),
-        BorderLayout.WEST);
-    row.add(
-        newNameAndStatus(player.username(), player.online() ? "online" : "active in the last hour"),
-        BorderLayout.CENTER);
-    if (!known) {
-      final JButton add = new JButton("Add friend");
-      LookAndFeel.setBorderlessButtonStyle(add);
-      add.addActionListener(
-          e -> {
-            popup.setVisible(false);
-            addFriend(player.username());
-          });
-      row.add(CrossplayUi.centeredVertically(add), BorderLayout.EAST);
-    }
-    return row;
+  /** The newest page about players is the top of the stack; its name tells it from the others. */
+  private String playerPageName() {
+    return PLAYER_PAGE + playerPages.size();
   }
 
   private void report(final String username) {
@@ -533,9 +497,8 @@ final class CrossplayBrowser extends JPanel {
         Report.builder().username(username).reason("").category("name").target("name"));
   }
 
-  /** The sign-in ended: the windows opened from here close, the boards too (their socket ends). */
+  /** The sign-in ended: the boards opened from here close (their socket ends). */
   void close() {
-    profiles.close();
     List.copyOf(playing.values()).forEach(board -> board.table().leave());
   }
 
@@ -543,7 +506,7 @@ final class CrossplayBrowser extends JPanel {
   void show(final Lists read) {
     read.friends().forEach(friend -> icons.learn(friend.username(), friend.icon()));
     read.players().players().forEach(active -> icons.learn(active.username(), active.icon()));
-    // read every few seconds: cards that did not change stay, with the mouse over one
+    // read every few seconds: what did not change stays, with the mouse over it
     final boolean changed = !read.equals(lists);
     lists = read;
     // a new turn of the player or an invitation brings a game back; none before the first reading
@@ -558,31 +521,15 @@ final class CrossplayBrowser extends JPanel {
       rebuild();
     }
     final String player = session.getUsername();
-    // as the mobile app counts on its tabs: the games waiting for the player, and the requests
-    // and unread private messages
-    tabs.setTitleAt(
-        GAMES_TAB,
-        withCount(
-            "Games",
-            read.games().stream()
-                .filter(
-                    game ->
-                        CrossplayCards.isMyTurn(game, player)
-                            || CrossplayCards.invites(game, player))
-                .count()));
-    tabs.setTitleAt(
-        FRIENDS_TAB,
-        withCount(
-            "Friends",
-            read.friends().stream()
-                .filter(friend -> "incoming".equals(friend.status()) || friend.unread() > 0)
-                .count()));
-    activePlayers.setText(String.valueOf(read.players().total()));
+    // as the mobile app counts: the games waiting for the player
+    areas.showCount(
+        Area.GAMES,
+        read.games().stream()
+            .filter(
+                game ->
+                    CrossplayCards.isMyTurn(game, player) || CrossplayCards.invites(game, player))
+            .count());
     Optional.ofNullable(openGameId).flatMap(this::game).ifPresent(gamePanel::show);
-  }
-
-  private static String withCount(final String title, final long count) {
-    return count == 0 ? title : title + "  ·  " + count;
   }
 
   /** The game as the lists have it; the player's own list knows it best. */
@@ -593,22 +540,32 @@ final class CrossplayBrowser extends JPanel {
   }
 
   private void rebuild() {
+    rebuildBoards();
+    rebuildPeople();
+  }
+
+  private void rebuildBoards() {
     rebuildGames();
     rebuildLobby();
-    rebuildFriends();
   }
 
   private void rebuildGames() {
     games.removeAll();
+    games.addGap(4);
     final String player = session.getUsername();
+    final List<Game> found =
+        lists.games().stream()
+            .filter(game -> CrossplayCards.matches(game, search.getText()))
+            .toList();
     if (lists.games().isEmpty()) {
       games.addRow(
-          CrossplayUi.newEmptyState(
-              Glyph.FLAG, "No games yet. Start one with +, or take a seat in the lobby."));
+          OnlineUi.newEmptyState(
+              Glyph.FLAG, "No games yet. Start one with New game, or join one in the Lobby."));
+    } else if (found.isEmpty()) {
+      games.addRow(OnlineUi.newEmptyState(Glyph.FLAG, "No game of yours matches the search"));
     }
     final Map<Boolean, List<Game>> archived =
-        lists.games().stream()
-            .collect(Collectors.partitioningBy(game -> archive.containsKey(game.id())));
+        found.stream().collect(Collectors.partitioningBy(game -> archive.containsKey(game.id())));
     final Map<GamesSection, List<Game>> bySection =
         archived.get(false).stream()
             .collect(
@@ -616,55 +573,60 @@ final class CrossplayBrowser extends JPanel {
                     game -> CrossplayCards.gamesSection(game, player),
                     () -> new EnumMap<>(GamesSection.class),
                     Collectors.toList()));
-    bySection.forEach(
-        (section, sectionGames) -> {
-          final String heading = section + " · " + sectionGames.size();
-          if (section == GamesSection.FINISHED) {
-            // folded, as in the app: the games that need the player stay on top
-            games.addRow(
-                newFoldedHeading(
-                    heading,
-                    showFinished,
-                    () -> {
-                      showFinished = !showFinished;
-                      rebuildGames();
-                    }));
-            if (!showFinished) {
-              return;
-            }
-          } else {
-            games.addRow(CrossplayUi.newHeading(heading));
-          }
-          sectionGames.forEach(
-              game -> {
-                games.addRow(
-                    section == GamesSection.INVITATIONS
-                        ? newInvitationCard(game)
-                        : newGameCard(game, section == GamesSection.YOUR_TURN));
-                games.addGap(GAP);
-              });
-        });
-    final List<Game> inArchive = archived.get(true);
-    if (!inArchive.isEmpty()) {
-      games.addRow(
-          newFoldedHeading(
-              "Archive · " + inArchive.size(),
-              showArchive,
-              () -> {
-                showArchive = !showArchive;
-                rebuildGames();
-              }));
-      if (showArchive) {
-        inArchive.forEach(
-            game -> {
-              games.addRow(newGameCard(game, false));
-              games.addGap(GAP);
+    // what waits for the player on top, as tiles; the rest as compact rows
+    Optional.ofNullable(bySection.get(GamesSection.YOUR_TURN))
+        .ifPresent(
+            mine -> {
+              games.addRow(
+                  GameBoard.newAccentHeading(GamesSection.YOUR_TURN.toString(), mine.size()));
+              games.addRow(
+                  GameBoard.newTiles(tilePreviews, mine.stream().map(this::tileOf).toList()));
             });
-      }
-    }
-    games.addGap(ROOM_FOR_BUTTON);
+    Stream.of(GamesSection.INVITATIONS, GamesSection.WAITING, GamesSection.SETTING_UP)
+        .filter(bySection::containsKey)
+        .forEach(
+            section -> {
+              final List<Game> sectionGames = bySection.get(section);
+              games.addRow(GameBoard.newHeading(section.toString(), sectionGames.size()));
+              games.addRow(
+                  GameBoard.newRows(
+                      rowPreviews,
+                      sectionGames.stream()
+                          .map(
+                              game ->
+                                  section == GamesSection.INVITATIONS
+                                      ? invitationOf(game)
+                                      : rowOf(game))
+                          .toList()));
+            });
+    // folded, as in the app: the games that need the player stay on top
+    addFolded(
+        GamesSection.FINISHED.toString(),
+        bySection.getOrDefault(GamesSection.FINISHED, List.of()),
+        showFinished,
+        () -> showFinished = !showFinished);
+    addFolded("Archive", archived.get(true), showArchive, () -> showArchive = !showArchive);
+    games.addGap(16);
     games.revalidate();
     games.repaint();
+  }
+
+  private void addFolded(
+      final String title, final List<Game> folded, final boolean open, final Runnable toggle) {
+    if (folded.isEmpty()) {
+      return;
+    }
+    games.addRow(
+        newFoldedHeading(
+            title + " · " + folded.size(),
+            open,
+            () -> {
+              toggle.run();
+              rebuildGames();
+            }));
+    if (open) {
+      games.addRow(GameBoard.newRows(rowPreviews, folded.stream().map(this::rowOf).toList()));
+    }
   }
 
   /** Puts a game into the archive of this computer, or takes it out. */
@@ -680,82 +642,100 @@ final class CrossplayBrowser extends JPanel {
     rebuildGames();
   }
 
-  private JComponent newFoldedHeading(
+  private static JComponent newFoldedHeading(
       final String text, final boolean open, final Runnable toggle) {
     final Surface row = new Surface(new BorderLayout(), UIManager.getColor("Panel.background"));
-    row.add(CrossplayUi.newHeading(text), BorderLayout.CENTER);
-    row.add(new JLabel(CrossplayUi.newIcon(open ? Glyph.UP : Glyph.DOWN, 18)), BorderLayout.EAST);
+    row.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+    row.add(OnlineUi.newHeading(text), BorderLayout.CENTER);
+    row.add(new JLabel(OnlineUi.newIcon(open ? Glyph.UP : Glyph.DOWN, 18)), BorderLayout.EAST);
     return row.withAction(open ? "Fold " + text : "Unfold " + text, toggle);
   }
 
-  /** One of the player's games: a click opens it; the player's turn stands out. */
-  private JComponent newGameCard(final Game game, final boolean myTurn) {
+  /** A game where it is the player's move: a tile with the main button Play. */
+  private Entry tileOf(final Game game) {
     final String player = session.getUsername();
-    final String status = CrossplayCards.statusLine(game, player);
+    final List<String> chips = new ArrayList<>();
+    Optional.of(CrossplayCards.paceOf(game)).filter(pace -> !pace.isEmpty()).ifPresent(chips::add);
+    if (game.rated()) {
+      chips.add("Rated");
+    }
+    Optional.ofNullable(game.endOffer())
+        .map(offer -> CrossplayCards.endOffer(offer, player))
+        .ifPresent(chips::add);
+    final Entry.EntryBuilder tile =
+        Entry.builder()
+            .title(CrossplayCards.title(game))
+            .picture(pictureUrl(game))
+            .line(CrossplayCards.sides(game, player))
+            .lineIcon(myNation(game).map(nation -> CrossplayIcons.flag(nation, 16)).orElse(null))
+            .chips(chips)
+            .status(withError(game, CrossplayCards.details(game)))
+            .waiting(true)
+            .menu(newArchiveMenu(game))
+            .open(() -> openGame(game));
+    if (CrossplayCards.hasSeat(game, player)) {
+      // straight onto the board, as the app's tap on a game: the page is one click away
+      final JButton play = new JButton("Play");
+      LookAndFeel.setPrimaryButtonStyle(play);
+      play.setToolTipText("Open " + CrossplayCards.title(game) + " on TripleA's map");
+      play.addActionListener(e -> play(game));
+      tile.action(play);
+    }
+    return tile.build();
+  }
+
+  private Optional<String> myNation(final Game game) {
+    return game.seats().stream()
+        .filter(seat -> session.getUsername().equalsIgnoreCase(seat.username()))
+        .map(Seat::nation)
+        .findFirst();
+  }
+
+  private static String withError(final Game game, final String status) {
+    return game.error() == null ? status : game.error();
+  }
+
+  /** One of the player's games that waits for others, sets up or is over: a compact row. */
+  private Entry rowOf(final Game game) {
+    final String player = session.getUsername();
     final String result =
         "finished".equals(game.status()) ? CrossplayCards.result(game, player) : "";
-    final Surface card =
-        Surface.newCard(myTurn ? CrossplayUi.primaryContainer() : CrossplayUi.surface());
-    card.withAction("Open " + CrossplayCards.title(game), () -> openGame(game));
-    card.add(newThumb(game), BorderLayout.WEST);
-    // as the app's long press: a game the player does not want to see for now
-    final JPopupMenu menu = new JPopupMenu();
-    menu.add(archive.containsKey(game.id()) ? "Unarchive" : "Archive")
-        .addActionListener(e -> toggleArchive(game));
-    card.setComponentPopupMenu(menu);
-    final JButton more =
-        CrossplayUi.newIconButton(Glyph.MORE, "More for " + CrossplayCards.title(game));
-    more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
+    final Entry.EntryBuilder row =
+        Entry.builder()
+            .title(CrossplayCards.title(game))
+            .picture(pictureUrl(game))
+            .status(
+                withError(
+                    game,
+                    Stream.of(
+                            result.isEmpty() ? CrossplayCards.statusLine(game, player) : result,
+                            CrossplayCards.details(game))
+                        .filter(text -> !text.isBlank())
+                        .collect(Collectors.joining(" · "))))
+            .menu(newArchiveMenu(game))
+            .open(() -> openGame(game));
     if (CrossplayCards.RUNNING.equals(game.status()) && CrossplayCards.hasSeat(game, player)) {
       // straight onto the board, as the app's tap on a game: the page is one click away
       final JButton play = new JButton("Play");
       play.setToolTipText("Open " + CrossplayCards.title(game) + " on TripleA's map");
-      if (myTurn) {
-        LookAndFeel.setPrimaryButtonStyle(play);
-      }
       play.addActionListener(e -> play(game));
-      card.add(CrossplayUi.centeredVertically(newButtonRow(play, more)), BorderLayout.EAST);
-    } else {
-      card.add(CrossplayUi.centeredVertically(more), BorderLayout.EAST);
+      row.action(play);
     }
-    final JLabel statusLabel = CrossplayUi.newText(status);
-    // color and a trophy, so the outcome never depends on color alone
-    if ("Won".equals(result)) {
-      statusLabel.setForeground(CrossplayUi.won());
-      statusLabel.setIcon(CrossplayUi.newIcon(Glyph.TROPHY, 16));
-    } else if ("Lost".equals(result)) {
-      statusLabel.setForeground(CrossplayUi.lost());
-    }
-    card.add(
-        newTexts(
-            CrossplayUi.newTitle(CrossplayCards.title(game)),
-            statusLabel,
-            CrossplayUi.newQuietText(CrossplayCards.details(game)),
-            game.error() == null ? null : CrossplayUi.newErrorText(game.error())),
-        BorderLayout.CENTER);
-    return card;
+    return row.build();
+  }
+
+  /** As the app's long press: a game the player does not want to see for now. */
+  private JPopupMenu newArchiveMenu(final Game game) {
+    final JPopupMenu menu = new JPopupMenu();
+    menu.add(archive.containsKey(game.id()) ? "Unarchive" : "Archive")
+        .addActionListener(e -> toggleArchive(game));
+    return menu;
   }
 
   /** A friend gave the player a seat: open the game, where Ready accepts, or give the seat back. */
-  private JComponent newInvitationCard(final Game game) {
+  private Entry invitationOf(final Game game) {
     final String player = session.getUsername();
     final List<String> nations = CrossplayCards.invitedSeats(game, player);
-    final Surface card = Surface.newCard(CrossplayUi.primaryContainer());
-    card.withAction("Open the game", () -> openGame(game));
-    card.add(newThumb(game), BorderLayout.WEST);
-    card.add(
-        newTexts(
-            CrossplayUi.newTitle(
-                Optional.ofNullable(game.creator()).orElse("A friend") + " invites you"),
-            CrossplayUi.newText(
-                CrossplayCards.title(game)
-                    + " · you play "
-                    + nations.stream()
-                        .map(CrossplayCards::displayName)
-                        .collect(Collectors.joining(", "))),
-            null,
-            null),
-        BorderLayout.CENTER);
     final JButton decline = new JButton("Decline");
     decline.addActionListener(
         e -> {
@@ -763,11 +743,23 @@ final class CrossplayBrowser extends JPanel {
           openGame(game);
           gamePanel.declineInvitation(game, nations);
         });
-    final JButton open = new JButton("Open");
+    final JButton open = new JButton("Answer");
     LookAndFeel.setPrimaryButtonStyle(open);
     open.addActionListener(e -> openGame(game));
-    card.add(CrossplayUi.centeredVertically(newButtonRow(decline, open)), BorderLayout.EAST);
-    return card;
+    return Entry.builder()
+        .title(CrossplayCards.title(game))
+        .picture(pictureUrl(game))
+        .status(
+            Optional.ofNullable(game.creator()).orElse("A friend")
+                + " invites you as "
+                + nations.stream()
+                    .map(CrossplayCards::displayName)
+                    .collect(Collectors.joining(", ")))
+        .waiting(true)
+        .action(decline)
+        .action(open)
+        .open(() -> openGame(game))
+        .build();
   }
 
   private void rebuildLobby() {
@@ -775,7 +767,7 @@ final class CrossplayBrowser extends JPanel {
     final String player = session.getUsername();
     final Map<LobbySection, List<Game>> bySection = new EnumMap<>(LobbySection.class);
     lists.lobby().stream()
-        .filter(game -> CrossplayCards.matches(game, lobbySearch.getText()))
+        .filter(game -> CrossplayCards.matches(game, search.getText()))
         .filter(game -> !(hidePassworded.isSelected() && "password".equals(game.visibility())))
         .forEach(
             game ->
@@ -787,23 +779,29 @@ final class CrossplayBrowser extends JPanel {
     final long active =
         Stream.of(showOpen, showFull, showRunning).filter(item -> !item.isSelected()).count()
             + (hidePassworded.isSelected() ? 1 : 0);
-    filters.setText(active == 0 ? "" : String.valueOf(active));
+    filters.setText(active == 0 ? "Filters" : "Filters · " + active);
+    final JPanel top = new JPanel(new BorderLayout());
+    top.setOpaque(false);
+    top.add(filters, BorderLayout.EAST);
+    lobby.addGap(4);
+    lobby.addRow(top);
     if (bySection.isEmpty()) {
-      final boolean filtered = active > 0 || !lobbySearch.getText().isBlank();
+      final boolean filtered = active > 0 || !search.getText().isBlank();
       lobby.addRow(
-          CrossplayUi.newEmptyState(
-              Glyph.GLOBE, filtered ? "No games match" : "No games right now. Start one with +."));
+          OnlineUi.newEmptyState(
+              Glyph.GLOBE,
+              filtered ? "No games match" : "No games right now. Start one with New game."));
     }
     bySection.forEach(
         (section, sectionGames) -> {
-          lobby.addRow(CrossplayUi.newHeading(section + " · " + sectionGames.size()));
-          sectionGames.forEach(
-              game -> {
-                lobby.addRow(newLobbyCard(game, section));
-                lobby.addGap(GAP);
-              });
+          lobby.addRow(GameBoard.newHeading(section.toString(), sectionGames.size()));
+          lobby.addRow(
+              GameBoard.newTable(
+                  rowPreviews,
+                  LOBBY_COLUMNS,
+                  sectionGames.stream().map(game -> lobbyRowOf(game, section)).toList()));
         });
-    lobby.addGap(ROOM_FOR_BUTTON);
+    lobby.addGap(16);
     lobby.revalidate();
     lobby.repaint();
   }
@@ -817,35 +815,30 @@ final class CrossplayBrowser extends JPanel {
   }
 
   /**
-   * A game of the lobby: Join takes a free seat at once, a click on the card only looks at the
-   * game. A running game is watched in the app; on the desktop it shows who plays.
+   * A game of the lobby: Join takes a free seat at once, a click on the row only looks at the game.
+   * A running game is watched in the app; on the desktop its page shows who plays.
    */
-  private JComponent newLobbyCard(final Game game, final LobbySection section) {
+  private Entry lobbyRowOf(final Game game, final LobbySection section) {
     final String player = session.getUsername();
     final boolean mine = CrossplayCards.hasSeat(game, player);
-    final Surface card = Surface.newCard(CrossplayUi.surface());
-    card.withAction("Look at " + CrossplayCards.title(game), () -> openGame(game));
-    card.add(newThumb(game), BorderLayout.WEST);
-    final JLabel status =
-        CrossplayUi.newText(
-            section == LobbySection.WATCH
-                ? CrossplayCards.watchStatus(game)
-                : CrossplayCards.statusLine(game, player));
-    if ("password".equals(game.visibility())) {
-      status.setIcon(CrossplayUi.newIcon(Glyph.LOCK, 16));
-    }
-    card.add(
-        newTexts(
-            CrossplayUi.newTitle(CrossplayCards.title(game)),
-            status,
-            CrossplayUi.newQuietText(CrossplayCards.detailsWithPlayers(game)),
-            null),
-        BorderLayout.CENTER);
+    final Entry.EntryBuilder row =
+        Entry.builder()
+            .title(CrossplayCards.title(game))
+            .picture(pictureUrl(game))
+            .status(
+                section == LobbySection.WATCH
+                    ? CrossplayCards.watchStatus(game)
+                    : CrossplayCards.details(game))
+            .locked("password".equals(game.visibility()))
+            .cell(CrossplayCards.seats(game))
+            .cell(CrossplayCards.paceOf(game))
+            .cell(game.rated() ? "Rated" : "Casual")
+            .cell(Optional.ofNullable(game.creator()).orElse(""))
+            .open(() -> openGame(game));
     if (section != LobbySection.WATCH) {
       final JButton action =
           new JButton(mine ? "Open" : section == LobbySection.OPEN ? "Join" : "View");
       if (section == LobbySection.OPEN && !mine) {
-        LookAndFeel.setPrimaryButtonStyle(action);
         action.addActionListener(
             e -> {
               openGame(game);
@@ -854,17 +847,22 @@ final class CrossplayBrowser extends JPanel {
       } else {
         action.addActionListener(e -> openGame(game));
       }
-      card.add(CrossplayUi.centeredVertically(action), BorderLayout.EAST);
+      row.action(action);
     }
-    return card;
+    return row.build();
   }
 
-  private void rebuildFriends() {
-    friends.removeAll();
+  /**
+   * The right column: what the server says about the friends and who was around, each only when
+   * there is something; the compact column of a narrow window has their pictures.
+   */
+  private void rebuildPeople() {
+    people.removeAll();
+    compactPeople.removeAll();
     if (!friendMessage.isEmpty()) {
-      final JLabel message = CrossplayUi.newQuietText(friendMessage);
-      message.setBorder(BorderFactory.createEmptyBorder(10, 6, 0, 6));
-      friends.addRow(message);
+      final JLabel message = OnlineUi.newQuietText(friendMessage);
+      message.setBorder(BorderFactory.createEmptyBorder(10, 2, 0, 2));
+      people.addRow(message);
     }
     final List<Friend> requests =
         lists.friends().stream().filter(friend -> !"accepted".equals(friend.status())).toList();
@@ -876,48 +874,129 @@ final class CrossplayBrowser extends JPanel {
         lists.friends().stream()
             .filter(friend -> "accepted".equals(friend.status()) && !friend.online())
             .toList();
-    addFriendSection("Requests", requests);
-    addFriendSection("Online", online);
-    addFriendSection("Offline", offline);
+    if (!requests.isEmpty()) {
+      // in the highlight's color while one waits for the player's answer
+      people.addRow(
+          requests.stream().anyMatch(friend -> "incoming".equals(friend.status()))
+              ? GameBoard.newAccentHeading("Requests", requests.size())
+              : GameBoard.newHeading("Requests", requests.size()));
+      requests.forEach(friend -> people.addRow(newRequestRow(friend)));
+    }
+    people.addRow(newFriendsHeading(online.size()));
+    online.forEach(friend -> people.addRow(newFriendRow(friend)));
+    offline.forEach(friend -> people.addRow(newFriendRow(friend)));
     if (online.isEmpty() && offline.isEmpty()) {
-      friends.addRow(CrossplayUi.newEmptyState(Glyph.PERSON, "No friends yet"));
+      final JLabel none = OnlineUi.newQuietText("No friends yet");
+      none.setToolTipText("Add one by name with +, or from a profile");
+      none.setBorder(BorderFactory.createEmptyBorder(2, 2, 6, 2));
+      people.addRow(none);
+    }
+    final ActivePlayers active = lists.players();
+    if (active.total() > 0) {
+      final JLabel heading = GameBoard.newHeading("Recently active", active.total());
+      heading.setToolTipText(active.total() + " players were active in the last hour");
+      people.addRow(heading);
+      final Set<String> known =
+          Stream.concat(
+                  Stream.of(session.getUsername()), lists.friends().stream().map(Friend::username))
+              .collect(Collectors.toSet());
+      active.players().stream()
+          .filter(player -> !known.contains(player.username()))
+          .forEach(player -> people.addRow(newActiveRow(player)));
     }
     if (!lists.blocked().isEmpty()) {
-      friends.addRow(CrossplayUi.newHeading("Blocked · " + lists.blocked().size()));
-      lists.blocked().forEach(name -> friends.addRow(newBlockedRow(name)));
+      people.addRow(GameBoard.newHeading("Blocked", lists.blocked().size()));
+      lists.blocked().forEach(name -> people.addRow(newBlockedRow(name)));
     }
-    friends.addGap(ROOM_FOR_BUTTON);
-    friends.revalidate();
-    friends.repaint();
+    people.addGap(12);
+    people.revalidate();
+    people.repaint();
+    rebuildCompactPeople(requests, online, active);
   }
 
-  private void addFriendSection(final String title, final List<Friend> section) {
-    if (section.isEmpty()) {
-      return;
-    }
-    friends.addRow(CrossplayUi.newHeading(title + " · " + section.size()));
-    section.forEach(
-        friend -> {
-          friends.addRow(
-              "accepted".equals(friend.status()) ? newFriendCard(friend) : newRequestCard(friend));
-          friends.addGap(6);
-        });
+  private JComponent newFriendsHeading(final int online) {
+    final JPanel row = new JPanel(new BorderLayout());
+    row.setOpaque(false);
+    final JLabel heading = OnlineUi.newHeading("Friends · " + online + " online");
+    heading.setBorder(BorderFactory.createEmptyBorder(16, 2, 6, 2));
+    row.add(heading, BorderLayout.CENTER);
+    final JButton add =
+        OnlineUi.newIconButton(
+            Glyph.PLUS,
+            "Add friend",
+            () ->
+                Optional.ofNullable(
+                        JOptionPane.showInputDialog(
+                            this, "Username", "Add friend", JOptionPane.PLAIN_MESSAGE))
+                    .ifPresent(this::addFriend));
+    row.add(OnlineUi.centeredVertically(add), BorderLayout.EAST);
+    return row;
   }
 
-  /** A friend: a click opens the private chat, the picture the profile, ⋮ the rest. */
-  private JComponent newFriendCard(final Friend friend) {
+  private void rebuildCompactPeople(
+      final List<Friend> requests, final List<Friend> online, final ActivePlayers active) {
+    compactPeople.add(Box.createVerticalStrut(8));
+    requests.stream()
+        .filter(friend -> "incoming".equals(friend.status()))
+        .forEach(
+            friend ->
+                addCompact(
+                    friend.username(),
+                    null,
+                    friend.username() + " wants to be your friend",
+                    () -> profiles.showProfile(friend.username())));
+    online.forEach(
+        friend ->
+            addCompact(
+                friend.username(),
+                dotOf(friend),
+                friend.username() + " · " + CrossplayCards.friendStatus(friend, Instant.now()),
+                () -> openChat(friend)));
+    if (active.total() > 0) {
+      final JLabel total = OnlineUi.newQuietText(String.valueOf(active.total()));
+      total.setToolTipText(active.total() + " active in the last hour");
+      total.setIcon(OnlineUi.newIcon(Glyph.GLOBE, 16));
+      total.setAlignmentX(CENTER_ALIGNMENT);
+      total.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+      compactPeople.add(total);
+    }
+    compactPeople.revalidate();
+    compactPeople.repaint();
+  }
+
+  private void addCompact(
+      final String name, final @Nullable Color dot, final String tip, final Runnable action) {
+    final JButton button =
+        new JButton(
+            CrossplayIcons.avatar(name, icons.of(name).orElse(null), COMPACT_AVATAR_SIZE, dot));
+    LookAndFeel.setBorderlessButtonStyle(button);
+    button.setToolTipText(tip);
+    button.getAccessibleContext().setAccessibleName(tip);
+    button.setMargin(new Insets(3, 3, 3, 3));
+    button.setAlignmentX(CENTER_ALIGNMENT);
+    button.addActionListener(e -> action.run());
+    compactPeople.add(button);
+  }
+
+  private static Color dotOf(final Friend friend) {
+    if (!friend.online()) {
+      return CrossplayIcons.OFFLINE;
+    }
+    return friend.activity() == null ? CrossplayIcons.ONLINE : CrossplayIcons.PLAYING;
+  }
+
+  /** A friend: a click opens the private chat, the picture the profile, the menu the rest. */
+  private JComponent newFriendRow(final Friend friend) {
     final String name = friend.username();
-    final Surface card = Surface.newCard(CrossplayUi.surface());
-    card.withAction("Chat with " + name, () -> openChat(friend));
-    final Color dot =
-        !friend.online()
-            ? CrossplayIcons.OFFLINE
-            : friend.activity() == null ? CrossplayIcons.ONLINE : CrossplayIcons.PLAYING;
-    card.add(newAvatarButton(name, dot), BorderLayout.WEST);
-    card.add(
-        newNameAndStatus(name, CrossplayCards.friendStatus(friend, Instant.now())),
-        BorderLayout.CENTER);
+    final Surface row =
+        newPersonRow(name, dotOf(friend), CrossplayCards.friendStatus(friend, Instant.now()));
+    if (!friend.online()) {
+      // offline friends recede
+      row.getComponent(1).setForeground(LookAndFeel.getSecondaryTextColor());
+    }
+    row.withAction("Chat with " + name, () -> openChat(friend));
     final JPopupMenu menu = new JPopupMenu();
+    menu.add("Chat").addActionListener(e -> openChat(friend));
     menu.add("Profile").addActionListener(e -> profiles.showProfile(name));
     menu.add("Remove friend")
         .addActionListener(
@@ -940,50 +1019,84 @@ final class CrossplayBrowser extends JPanel {
               }
             });
     menu.add("Report").addActionListener(e -> report(name));
-    final JButton more = CrossplayUi.newIconButton(Glyph.MORE, "More for " + name);
-    more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
-    final JPanel end = newButtonRow();
+    row.setComponentPopupMenu(menu);
     if (friend.unread() > 0) {
-      end.add(
-          CrossplayUi.centeredVertically(
-              CrossplayUi.newPill(String.valueOf(friend.unread()), Tone.STRONG)));
+      row.add(
+          OnlineUi.centeredVertically(
+              OnlineUi.newPill(String.valueOf(friend.unread()), Tone.STRONG)),
+          BorderLayout.EAST);
     }
-    end.add(CrossplayUi.newIconButton(Glyph.CHAT, "Chat with " + name, () -> openChat(friend)));
-    end.add(more);
-    card.add(CrossplayUi.centeredVertically(end), BorderLayout.EAST);
-    return card;
+    return row;
   }
 
   /** A request: the other's to accept or decline, or the player's own to withdraw. */
-  private JComponent newRequestCard(final Friend friend) {
+  private JComponent newRequestRow(final Friend friend) {
     final String name = friend.username();
     final boolean incoming = "incoming".equals(friend.status());
-    final Surface card = Surface.newCard(CrossplayUi.surface());
-    card.add(newAvatarButton(name, null), BorderLayout.WEST);
-    card.add(
-        newNameAndStatus(name, CrossplayCards.friendStatus(friend, Instant.now())),
-        BorderLayout.CENTER);
-    final JPanel end = newButtonRow();
+    final Surface row =
+        newPersonRow(name, null, CrossplayCards.friendStatus(friend, Instant.now()));
     if (incoming) {
-      final JButton accept = new JButton("Accept");
-      LookAndFeel.setPrimaryButtonStyle(accept);
-      accept.addActionListener(
-          e -> sendAboutFriends((api, token) -> api.acceptFriend(token, name), ""));
-      end.add(CrossplayUi.centeredVertically(accept));
+      row.setBackground(OnlineUi.primaryContainer());
+    }
+    final JPanel end = new JPanel(new FlowLayout(FlowLayout.TRAILING, 2, 0));
+    end.setOpaque(false);
+    if (incoming) {
+      end.add(
+          OnlineUi.newIconButton(
+              Glyph.CHECK,
+              "Accept " + name,
+              () -> sendAboutFriends((api, token) -> api.acceptFriend(token, name), "")));
     }
     end.add(
-        CrossplayUi.newIconButton(
+        OnlineUi.newIconButton(
             Glyph.CLOSE,
             incoming ? "Decline " + name : "Withdraw the request to " + name,
             () -> sendAboutFriends((api, token) -> api.removeFriend(token, name), "")));
-    card.add(CrossplayUi.centeredVertically(end), BorderLayout.EAST);
-    return card;
+    row.add(OnlineUi.centeredVertically(end), BorderLayout.EAST);
+    return row;
+  }
+
+  /** Who was active and is no friend yet: a click shows the profile, + asks to be friends. */
+  private JComponent newActiveRow(final ActivePlayer player) {
+    final String name = player.username();
+    final Surface row =
+        newPersonRow(
+            name,
+            player.online() ? CrossplayIcons.ONLINE : CrossplayIcons.OFFLINE,
+            player.online() ? "online" : "active in the last hour");
+    row.withAction("Profile of " + name, () -> profiles.showProfile(name));
+    row.add(
+        OnlineUi.centeredVertically(
+            OnlineUi.newIconButton(
+                Glyph.PLUS, "Add " + name + " as a friend", () -> addFriend(name))),
+        BorderLayout.EAST);
+    return row;
+  }
+
+  /** A player in the right column: the picture with a status dot, the name and a line below. */
+  private Surface newPersonRow(final String name, final @Nullable Color dot, final String status) {
+    final Surface row =
+        new Surface(new BorderLayout(10, 0), UIManager.getColor("Panel.background"), 12);
+    row.setBorder(BorderFactory.createEmptyBorder(5, 6, 5, 4));
+    row.add(
+        new JLabel(CrossplayIcons.avatar(name, icons.of(name).orElse(null), AVATAR_SIZE, dot)),
+        BorderLayout.WEST);
+    final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 1));
+    texts.setOpaque(false);
+    final JLabel nameLabel = OnlineUi.newText(name);
+    texts.add(nameLabel);
+    final JLabel statusLabel = OnlineUi.newQuietText(status);
+    LookAndFeel.setSmallStyle(statusLabel);
+    texts.add(statusLabel);
+    row.add(texts, BorderLayout.CENTER);
+    return row;
   }
 
   private JComponent newBlockedRow(final String name) {
     final JPanel row = new JPanel(new BorderLayout());
+    row.setOpaque(false);
     row.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 0));
-    row.add(CrossplayUi.newText(name), BorderLayout.CENTER);
+    row.add(OnlineUi.newText(name), BorderLayout.CENTER);
     final JButton unblock = new JButton("Unblock");
     LookAndFeel.setBorderlessButtonStyle(unblock);
     unblock.addActionListener(
@@ -992,6 +1105,17 @@ final class CrossplayBrowser extends JPanel {
                 (api, token) -> api.unblock(token, name), name + " is no longer blocked."));
     row.add(unblock, BorderLayout.EAST);
     return row;
+  }
+
+  /** Sends a friend request; what the server says shows above the friends. */
+  @VisibleForTesting
+  void addFriend(final String typed) {
+    final String name = typed.strip();
+    if (!name.isEmpty()) {
+      sendAboutFriends(
+          (api, token) -> api.requestFriend(token, new Username(name)),
+          "Request sent to " + name + ".");
+    }
   }
 
   /** Sends a request about the friends and reads the lists again; one that fails says why. */
@@ -1003,7 +1127,7 @@ final class CrossplayBrowser extends JPanel {
                 SwingUtilities.invokeLater(
                     () -> {
                       friendMessage = error == null ? done : CrossplaySession.describe(error);
-                      rebuildFriends();
+                      rebuildPeople();
                       if (error == null) {
                         refresh.run();
                       }
@@ -1024,75 +1148,24 @@ final class CrossplayBrowser extends JPanel {
         == 0;
   }
 
-  /** A player's picture that opens the profile; a dot says whether the player is there. */
-  private JButton newAvatarButton(final String name, final @Nullable Color dot) {
-    final JButton button = new JButton(avatar(name, dot));
-    LookAndFeel.setBorderlessButtonStyle(button);
-    button.setToolTipText("Profile of " + name);
-    button.getAccessibleContext().setAccessibleName("Profile of " + name);
-    button.addActionListener(e -> profiles.showProfile(name));
-    button.setMargin(new Insets(2, 2, 2, 2));
-    return button;
-  }
-
-  private Icon avatar(final String name, final @Nullable Color dot) {
-    return CrossplayIcons.avatar(name, icons.of(name).orElse(null), AVATAR_SIZE, dot);
-  }
-
-  private static JComponent newNameAndStatus(final String name, final String status) {
-    return newTexts(CrossplayUi.newText(name), null, CrossplayUi.newQuietText(status), null);
-  }
-
-  /** Lines one below the other, in the middle of the card's height; nulls are left out. */
-  private static JComponent newTexts(
-      final JComponent first,
-      final @Nullable JComponent second,
-      final @Nullable JComponent third,
-      final @Nullable JComponent fourth) {
-    final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 2));
-    texts.setOpaque(false);
-    Stream.of(first, second, third, fourth)
-        .filter(Objects::nonNull)
-        .filter(line -> !(line instanceof JLabel label) || !label.getText().isBlank())
-        .forEach(texts::add);
-    final JPanel holder = new JPanel();
-    holder.setOpaque(false);
-    holder.setLayout(new BoxLayout(holder, BoxLayout.Y_AXIS));
-    holder.add(Box.createVerticalGlue());
-    holder.add(texts);
-    holder.add(Box.createVerticalGlue());
-    return holder;
-  }
-
-  private static JPanel newButtonRow(final JComponent... buttons) {
-    final JPanel row = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
-    row.setOpaque(false);
-    Stream.of(buttons).forEach(row::add);
-    return row;
-  }
-
-  private JComponent newThumb(final Game game) {
-    return CrossplayUi.centeredVertically(
-        CrossplayUi.newMapPicture(previews, pictureUrl(game), THUMB_SIZE));
-  }
-
   /** The preview of the game's map if it is installed here, else empty. */
   private String pictureUrl(final Game game) {
-    return Stream.of(game.mapName(), game.gameName())
-        .map(InstalledMapsListing::normalizeName)
-        .map(pictureUrls::get)
-        .filter(Objects::nonNull)
-        .findFirst()
-        .orElse("");
+    return GameBoard.pictureOf(pictureUrls, game.mapName(), game.gameName());
   }
 
   /** Icons of players became known: everything that shows a player is painted again. */
   private void iconsChanged() {
-    ownProfile.setIcon(icons.avatar(session.getUsername(), OWN_AVATAR_SIZE));
-    rebuildFriends();
+    final Icon own = icons.avatar(session.getUsername(), OWN_AVATAR_SIZE);
+    Optional.ofNullable(accountButton).ifPresent(account -> account.setIcon(own));
+    rebuildPeople();
     gamePanel.iconsChanged();
     lobbyChat.iconsChanged();
-    privateChat.iconsChanged();
+    privateChats.values().forEach(CrossplayChat::iconsChanged);
     playing.values().forEach(board -> board.chat().iconsChanged());
+  }
+
+  @Override
+  public Dimension getPreferredSize() {
+    return new Dimension(0, 0);
   }
 }

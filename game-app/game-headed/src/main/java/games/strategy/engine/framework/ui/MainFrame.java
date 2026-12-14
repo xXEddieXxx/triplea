@@ -53,9 +53,7 @@ public class MainFrame {
 
     LookAndFeelSwingFrameListener.register(mainJFrame);
 
-    mainPanel =
-        new MainPanelBuilder(this::closeWindow)
-            .buildMainPanel(headedServerSetupModel, gameSelectorModel);
+    mainPanel = MainPanelBuilder.buildMainPanel(headedServerSetupModel, gameSelectorModel);
 
     headedServerSetupModel.setUi(mainJFrame);
     pages = new MainFramePages(mainPanel, mainJFrame::isVisible, mainPanel::getScreenTitle);

@@ -18,6 +18,7 @@ import games.strategy.triplea.delegate.data.FightBattleDetails;
 import games.strategy.triplea.delegate.data.TechRoll;
 import games.strategy.triplea.delegate.remote.IPoliticsDelegate;
 import games.strategy.triplea.delegate.remote.IUserActionDelegate;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.panel.move.MovePanel;
 import games.strategy.triplea.ui.panels.map.MapPanel;
 import java.awt.CardLayout;
@@ -35,7 +36,6 @@ import javax.swing.SwingUtilities;
 import lombok.Getter;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.key.binding.ButtonDownMask;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.KeyCombination;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 import org.triplea.util.Tuple;
@@ -327,7 +327,7 @@ public class ActionButtonsPanel extends JPanel {
   private void registerKeyBindings(final JFrame frame) {
     SwingKeyBinding.addKeyBinding(
         frame,
-        KeyCombination.of(KeyCode.ENTER, ButtonDownMask.CTRL),
+        KeyCombination.of(Hotkey.DONE.getKey(), ButtonDownMask.CTRL),
         () -> Optional.ofNullable(actionPanel).ifPresent(ActionPanel::performDone));
   }
 }

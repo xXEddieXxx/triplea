@@ -1,8 +1,8 @@
 package games.strategy.engine.framework.startup.ui;
 
 import com.google.common.annotations.VisibleForTesting;
-import games.strategy.engine.framework.startup.ui.ForumGamesPanel.Forum;
 import games.strategy.engine.posted.game.pbf.ForumPostsSeen;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.GameThread;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.Player;
@@ -40,7 +40,7 @@ public final class ForumTurnNotifier {
   private static final long FIRST_CHECK_MINUTES = 1;
   private static final long CHECK_EVERY_MINUTES = 30;
 
-  private final List<Forum> forums;
+  private final List<NodeBbForum> forums;
 
   /** The last post told of, by game: one message per post. */
   private final Map<String, Instant> told = new HashMap<>();
@@ -50,7 +50,7 @@ public final class ForumTurnNotifier {
 
   private @Nullable TrayIcon trayIcon;
 
-  private ForumTurnNotifier(final List<Forum> forums) {
+  private ForumTurnNotifier(final List<NodeBbForum> forums) {
     this.forums = forums;
   }
 
@@ -60,7 +60,7 @@ public final class ForumTurnNotifier {
       log.info("No system tray: forum turns are not told");
       return;
     }
-    final ForumTurnNotifier notifier = new ForumTurnNotifier(ForumGamesPanel.FORUMS);
+    final ForumTurnNotifier notifier = new ForumTurnNotifier(NodeBbForum.ALL);
     final ScheduledExecutorService checks =
         Executors.newSingleThreadScheduledExecutor(
             Thread.ofVirtual().name("forum-turn-notifier").factory());
@@ -72,9 +72,8 @@ public final class ForumTurnNotifier {
     if (!ClientSetting.notifyForumTurns.getSetting()) {
       return;
     }
-    for (final Forum forum : forums) {
-      final Optional<String> session =
-          forum.session().getValue().filter(value -> value.length > 0).map(String::valueOf);
+    for (final NodeBbForum forum : forums) {
+      final Optional<String> session = forum.keptSession();
       if (session.isPresent()) {
         try {
           checkForum(forum, session.get());
@@ -86,9 +85,8 @@ public final class ForumTurnNotifier {
     }
   }
 
-  private void checkForum(final Forum forum, final String session) throws IOException {
-    final NodeBbGameThreads reader =
-        NodeBbGameThreads.withSession(forum.url(), forum.playByForumCategory(), session);
+  private void checkForum(final NodeBbForum forum, final String session) throws IOException {
+    final NodeBbGameThreads reader = NodeBbGameThreads.withSession(forum, session);
     final Optional<Player> player = reader.signedInPlayer();
     if (player.isEmpty()) {
       return;

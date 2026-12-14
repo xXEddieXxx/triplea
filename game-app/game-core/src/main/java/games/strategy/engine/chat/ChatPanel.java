@@ -6,6 +6,7 @@ import games.strategy.net.websocket.ClientNetworkBridge;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import javax.swing.DefaultListCellRenderer;
+import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JSplitPane;
 import lombok.Getter;
@@ -24,8 +25,10 @@ import org.triplea.swing.SwingAction;
 public class ChatPanel extends JPanel implements ChatModel {
   private static final long serialVersionUID = -6177517517279779486L;
   private static final int DIVIDER_SIZE = 5;
-  private final ChatPlayerPanel chatPlayerPanel;
+  @Getter private final ChatPlayerPanel chatPlayerPanel;
   @Getter private final ChatMessagePanel chatMessagePanel;
+  private final JPanel messagesColumn = new JPanel(new BorderLayout());
+  private final JPanel playersColumn = new JPanel(new BorderLayout());
 
   public ChatPanel(
       final Chat chat, final ChatSoundProfile chatSoundProfile, final ClipPlayer clipPlayer) {
@@ -33,9 +36,11 @@ public class ChatPanel extends JPanel implements ChatModel {
     chatPlayerPanel = new ChatPlayerPanel(chat);
     chatMessagePanel = new ChatMessagePanel(chat, chatSoundProfile, clipPlayer);
     setLayout(new BorderLayout());
+    messagesColumn.add(chatMessagePanel, BorderLayout.CENTER);
+    playersColumn.add(chatPlayerPanel, BorderLayout.CENTER);
     final JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-    split.setLeftComponent(chatMessagePanel);
-    split.setRightComponent(chatPlayerPanel);
+    split.setLeftComponent(messagesColumn);
+    split.setRightComponent(playersColumn);
     split.setOneTouchExpandable(false);
     split.setDividerSize(DIVIDER_SIZE);
     split.setResizeWeight(1);
@@ -77,6 +82,13 @@ public class ChatPanel extends JPanel implements ChatModel {
   @Override
   public void cancel() {
     deleteChat();
+  }
+
+  /** Shows a heading above the messages and one above the players, as the online screens do. */
+  public void setHeadings(final JComponent messages, final JComponent players) {
+    messagesColumn.add(messages, BorderLayout.NORTH);
+    playersColumn.add(players, BorderLayout.NORTH);
+    revalidate();
   }
 
   public void setPlayerRenderer(final DefaultListCellRenderer renderer) {

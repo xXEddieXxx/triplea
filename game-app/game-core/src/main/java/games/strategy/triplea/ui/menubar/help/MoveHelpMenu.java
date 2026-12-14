@@ -1,8 +1,8 @@
 package games.strategy.triplea.ui.menubar.help;
 
+import java.awt.Component;
 import javax.swing.Action;
 import javax.swing.JEditorPane;
-import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import lombok.experimental.UtilityClass;
 import org.triplea.swing.SwingAction;
@@ -10,7 +10,7 @@ import org.triplea.swing.SwingAction;
 @UtilityClass
 class MoveHelpMenu {
 
-  Action buildMenu() {
+  Action buildMenu(final Component parent) {
     return SwingAction.of(
         "Movement/Selection",
         e -> {
@@ -50,16 +50,23 @@ class MoveHelpMenu {
                   + "<b>Scroll the mouse wheel</b> to move the map vertically,<br>"
                   + "<b>Hold Shift + Scroll the mouse wheel</b> to move the map horizontally.<br>"
                   + "<b>Hold Right click</b> and move the mouse to <u>drag the map</u>.<br>"
-                  + "Click the map (anywhere), <b>use the arrow keys</b> "
+                  + "Click the map (anywhere), <b>hold Shift and use the arrow keys</b> "
                   + "to move the map around,<br>"
-                  + "<b>CTRL + arrow</b> moves the map faster.<br>"
+                  + "<b>CTRL + Shift + arrow</b> moves the map faster.<br>"
+                  + "<br><font size='+1'> Playing with the Keyboard</font><br>"
+                  + "The <b>arrow keys</b> move a cursor to the neighbouring territory.<br>"
+                  + "<b>Enter</b> clicks it with Shift: selects all units there that can move,"
+                  + " or moves the selected units there, or places there.<br>"
+                  + "<b>Alt + Enter</b> selects one unit more there,"
+                  + " <b>Shift + Enter</b> deselects one.<br>"
                   + "<b>Click in the Minimap</b> at the top right of the screen,"
                   + " and Drag the mouse (or not).<br>"
                   + "Unless disabled, <b>moving the mouse near the edge</b>"
                   + " scrolls the map in that direction.<br>"
                   + "<br>"
                   + "<font size='+1'> Changing the Map Zoom</font><br>"
-                  + "<b>Menu View>Zoom</b> to select the desired zoom level (Maximum: 100%).<br>"
+                  + "<b>Settings</b> (the gear at the top left), <b>In game</b>, <b>This map</b>"
+                  + " to select the desired zoom level (Maximum: 100%).<br>"
                   + "<b>Hold CTRL</b> with -/+ or Scroll the Mouse Wheel.<br>"
                   + "<br><font size='+1'> Other Tips</font><br>"
                   + "Press <b>F</b> to highlight <u>All units with movement left</u> "
@@ -68,11 +75,9 @@ class MoveHelpMenu {
                   + "<u>undo All moves by that unit</u>.<br>";
           editorPane.setText(hints);
           final JScrollPane scroll = new JScrollPane(editorPane);
-          JOptionPane.showMessageDialog(
-              null,
-              scroll,
-              "Movement/Selection Help (Keyboard & Mouse)",
-              JOptionPane.PLAIN_MESSAGE);
+          InformationDialog.createDialog(
+                  parent, scroll, "Movement/Selection Help (Keyboard & Mouse)")
+              .setVisible(true);
         });
   }
 }

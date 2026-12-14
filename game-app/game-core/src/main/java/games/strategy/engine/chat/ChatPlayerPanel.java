@@ -243,6 +243,15 @@ public class ChatPlayerPanel extends JPanel implements ChatPlayerListener {
     setDynamicPreferredSize();
   }
 
+  /**
+   * Draws each player with this renderer, which is given the {@link ChatParticipant} itself and
+   * shows whatever it wants of it, eg whether the player is ignored ({@link Chat#isIgnored}); in
+   * place of the renderers of {@link #setPlayerRenderer}. The list keeps its actions.
+   */
+  public void setParticipantRenderer(final ListCellRenderer<? super ChatParticipant> renderer) {
+    players.setCellRenderer(renderer);
+  }
+
   private void mouseOnPlayersList(final MouseEvent e) {
     if (!e.isPopupTrigger()) {
       return;

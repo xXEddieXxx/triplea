@@ -37,6 +37,11 @@ public abstract class I18nResourceBundle {
     return newMapSupportedLocales;
   }
 
+  /** The language the texts are shown in, for bundles that are no subclass of this one. */
+  public static Locale getLocale() {
+    return locale;
+  }
+
   public static Set<Locale> getMapSupportedLocales() {
     return mapSupportedLocales.keySet();
   }

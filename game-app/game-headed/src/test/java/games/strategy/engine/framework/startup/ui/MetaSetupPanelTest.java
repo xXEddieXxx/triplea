@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import games.strategy.engine.framework.I18nEngineFramework;
 import games.strategy.engine.framework.map.file.system.loader.InstalledMapsListing;
 import games.strategy.engine.framework.startup.ui.panels.main.HeadedServerSetupModel;
@@ -19,14 +20,13 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JFrame;
-import javax.swing.JLabel;
+import javax.swing.JPanel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.sonatype.goodies.prefs.memory.MemoryPreferences;
+import org.triplea.swing.WrappingText;
 
 final class MetaSetupPanelTest {
   private static final String KEY_PREFIX = "startup.SetupPanelModel.btn.";
@@ -44,6 +45,7 @@ final class MetaSetupPanelTest {
       new MainMenuSources(
           () -> InstalledMapsListing.builder().build(),
           List::of,
+          Optional::empty,
           List::of,
           List::of,
           Optional::empty);
@@ -144,7 +146,7 @@ final class MetaSetupPanelTest {
         .allMatch(entry -> entry.getToolTipText() == null);
   }
 
-  @DisplayName("Multiplayer lists every way to play with others, grouped online and by message")
+  @DisplayName("Multiplayer lists every way to play with others in one plain column")
   @Test
   void multiplayerOpensItsMenu() {
     final MetaSetupPanel mainMenu = new MetaSetupPanel(model, OFFLINE);
@@ -152,19 +154,47 @@ final class MetaSetupPanelTest {
     findEntry(mainMenu, text("startup.MetaSetupPanel.Multiplayer")).doClick();
 
     assertThat(visibleEntries(mainMenu))
-        .as("the lobby first, then cross-platform, hosting and joining, then the forum and email")
+        .as("the lobby, cross-platform, the forum and email, then hosting and joining")
         .containsExactly(
             text(KEY_PREFIX + "PlayOnline.Lbl"),
             text(KEY_PREFIX + "Crossplay.Lbl"),
-            text(KEY_PREFIX + "HostNetworkGame.Lbl"),
-            text(KEY_PREFIX + "ConnectToNetworkedGame.Lbl"),
             text(KEY_PREFIX + "PlayByForum.Lbl"),
-            text(KEY_PREFIX + "PlayByEmail.Lbl"));
-    assertThat(visibleOf(mainMenu, JLabel.class).map(JLabel::getText).toList())
-        .as("each group under its heading")
-        .contains(
-            text("startup.MetaSetupPanel.Multiplayer.Online").toUpperCase(Locale.ROOT),
-            text("startup.MetaSetupPanel.Multiplayer.ByMessage").toUpperCase(Locale.ROOT));
+            text(KEY_PREFIX + "PlayByEmail.Lbl"),
+            text(KEY_PREFIX + "HostNetworkGame.Lbl"),
+            text(KEY_PREFIX + "ConnectToNetworkedGame.Lbl"));
+    assertThat(cardsOf(mainMenu).toList()).as("no boxes around the ways, as in the menu").isEmpty();
+  }
+
+  @DisplayName("In a small window the ways to play with others scroll, none is squeezed")
+  @Test
+  void smallWindowScrollsWaysToPlayWithOthers() {
+    final MetaSetupPanel mainMenu = givenMenuOfSize(900, 500);
+
+    mainMenu.showMenu(MetaSetupPanel.MULTIPLAYER);
+    layOut(mainMenu);
+
+    assertThat(entriesOf(mainMenu).toList())
+        .as("every entry keeps the size of its texts, the page scrolls to the ones below")
+        .hasSize(6)
+        .allSatisfy(
+            entry -> {
+              assertThat(entry.getHeight()).isEqualTo(entry.getPreferredSize().height);
+              assertThat(entry.getWidth()).isGreaterThanOrEqualTo(entry.getPreferredSize().width);
+            });
+  }
+
+  /** The visible panels in the card style, outermost first. */
+  private static Stream<JPanel> cardsOf(final Component component) {
+    if (!component.isVisible()) {
+      return Stream.empty();
+    }
+    if (component instanceof JPanel panel
+        && "card".equals(panel.getClientProperty(FlatClientProperties.STYLE_CLASS))) {
+      return Stream.of(panel);
+    }
+    return component instanceof Container container
+        ? Arrays.stream(container.getComponents()).flatMap(MetaSetupPanelTest::cardsOf)
+        : Stream.empty();
   }
 
   @DisplayName("Play by forum opens the player's forum games, signed out with the sign-in")
@@ -220,7 +250,7 @@ final class MetaSetupPanelTest {
         .containsExactly(4, 2);
   }
 
-  @DisplayName("A narrow window hides the stage, every entry and the menu's footer stay")
+  @DisplayName("A narrow window hides the stage, every entry and the version stay")
   @Test
   void narrowWindowKeepsEntries() {
     final MetaSetupPanel mainMenu = givenMenuOfSize(600, 900);
@@ -229,28 +259,66 @@ final class MetaSetupPanelTest {
         .as("the menu entries always stay, no scroll bar is needed")
         .hasSize(6);
     assertThat(
-            Stream.of(CommunityPanel.class, UpdatesPanel.class, MapOfTheDayPanel.class)
+            Stream.of(NewsArea.class, MapOfTheDayPanel.class)
                 .flatMap(type -> visibleOf(mainMenu, type)))
-        .as("the map of the day and the news band do not fit next to the menu")
+        .as("the map of the day and the news band with forum, updates and tip do not fit")
         .isEmpty();
     assertThat(visibleOf(mainMenu, MenuFooter.class))
-        .as("tip and version stay at the foot of the menu")
+        .as("the version stays in its corner")
         .hasSize(1);
   }
 
-  @DisplayName("A large window shows the map of the day and both areas of the news band")
+  @DisplayName("A large window shows the map of the day and all three areas of the news band")
   @Test
   void largeWindowShowsStageAndBand() {
     final MetaSetupPanel mainMenu = givenMenuOfSize(2400, 1600);
 
     assertThat(
-            Stream.of(MapOfTheDayPanel.class, CommunityPanel.class, UpdatesPanel.class)
+            Stream.of(MapOfTheDayPanel.class, NewsArea.class)
                 .flatMap(type -> visibleOf(mainMenu, type)))
-        .as("room enough for the stage and the forum and updates side by side below it")
-        .hasSize(3);
+        .as("room enough for the stage and forum, updates and tip side by side below it")
+        .hasSize(4);
   }
 
-  @DisplayName("The entries run from the top down without overlap, above the menu's footer")
+  @DisplayName("The tip is an area of the news band, no longer part of the menu column")
+  @Test
+  void tipLiesInNewsBand() {
+    final MetaSetupPanel mainMenu = givenMenuOfSize(2400, 1600);
+    final List<String> tips =
+        LongStream.range(0, MetaSetupPanel.TIPS)
+            .mapToObj(chooser -> MetaSetupPanel.tip(I18nEngineFramework.get(), chooser))
+            .toList();
+
+    final List<String> tipsInBand =
+        visibleOf(mainMenu, NewsArea.class)
+            .flatMap(area -> visibleOf(area, WrappingText.class))
+            .map(WrappingText::getText)
+            .toList();
+    final MenuFooter footer = visibleOf(mainMenu, MenuFooter.class).findFirst().orElseThrow();
+
+    assertThat(tipsInBand)
+        .as("one area of the band shows one of the tips")
+        .singleElement()
+        .isIn(tips);
+    assertThat(visibleOf(footer, WrappingText.class))
+        .as("the corner at the foot of the menu holds only the version")
+        .isEmpty();
+  }
+
+  @DisplayName("The version lies in the window's bottom left corner, a few pixels from its edges")
+  @ParameterizedTest(name = "in a window {0} px high")
+  @ValueSource(ints = {1080, 520})
+  void versionInBottomLeftCorner(final int height) {
+    final MetaSetupPanel mainMenu = givenMenuOfSize(1920, height);
+
+    final MenuFooter version = visibleOf(mainMenu, MenuFooter.class).findFirst().orElseThrow();
+
+    assertThat(List.of(version.getX(), mainMenu.getHeight() - version.getY() - version.getHeight()))
+        .as("left and bottom edge as far from the window's as the corner's inset")
+        .containsExactly(MetaSetupPanel.CORNER, MetaSetupPanel.CORNER);
+  }
+
+  @DisplayName("The entries run from the top down without overlap, above the version")
   @ParameterizedTest(name = "in a window {0} px high")
   @ValueSource(ints = {900, 520})
   void entriesRunTopDownAboveFooter(final int height) {
@@ -265,14 +333,14 @@ final class MetaSetupPanelTest {
                 entries.get(index).getY()
                     >= entries.get(index - 1).getY() + entries.get(index - 1).getHeight());
     assertThat(entries.getLast().getY() + entries.getLast().getHeight())
-        .as("the tip and the version stay below the entries")
+        .as("the version in the corner stays below the entries")
         .isLessThanOrEqualTo(footer.getY());
     assertThat(footer.getY() + footer.getHeight())
-        .as("the footer stays inside the window")
+        .as("the version stays inside the window")
         .isLessThanOrEqualTo(mainMenu.getHeight());
   }
 
-  @DisplayName("Forum and updates lie on the stage as two panels, a gutter from its edges")
+  @DisplayName("Forum, updates and tip lie on the stage as three panels, a gutter from its edges")
   @Test
   void newsPanelsLieOnStage() {
     final MetaSetupPanel mainMenu = givenMenuOfSize(1920, 1080);
@@ -281,6 +349,11 @@ final class MetaSetupPanelTest {
     final CommunityPanel forum =
         visibleOf(mainMenu, CommunityPanel.class).findFirst().orElseThrow();
     final UpdatesPanel updates = visibleOf(mainMenu, UpdatesPanel.class).findFirst().orElseThrow();
+    final NewsArea tip =
+        visibleOf(mainMenu, NewsArea.class)
+            .filter(area -> area != forum && area != updates)
+            .findFirst()
+            .orElseThrow();
     final int gutter = MenuSpacing.gutter(1920);
 
     assertThat(stage.getHeight())
@@ -289,11 +362,15 @@ final class MetaSetupPanelTest {
     assertThat(
             List.of(
                 forum.getX() - stage.getX(),
-                stage.getX() + stage.getWidth() - updates.getX() - updates.getWidth(),
+                stage.getX() + stage.getWidth() - tip.getX() - tip.getWidth(),
                 stage.getHeight() - forum.getY() - forum.getHeight(),
-                updates.getX() - forum.getX() - forum.getWidth()))
+                updates.getX() - forum.getX() - forum.getWidth(),
+                tip.getX() - updates.getX() - updates.getWidth()))
         .as("a gutter left, right and below, half a gutter between the panels")
-        .containsExactly(gutter, gutter, gutter, gutter / 2);
+        .containsExactly(gutter, gutter, gutter, gutter / 2, gutter / 2);
+    assertThat(tip.getWidth())
+        .as("the tip says less than forum and updates, its area is the narrowest")
+        .isLessThan(updates.getWidth());
   }
 
   @DisplayName("In large windows the menu's type is a step larger, in smaller ones it is not")

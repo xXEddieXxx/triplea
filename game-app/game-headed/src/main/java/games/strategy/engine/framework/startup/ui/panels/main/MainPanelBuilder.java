@@ -1,5 +1,6 @@
 package games.strategy.engine.framework.startup.ui.panels.main;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.map.download.DownloadCoordinator;
 import games.strategy.engine.framework.map.file.system.loader.InstalledMapsListing;
 import games.strategy.engine.framework.map.listing.MapListingFetcher;
@@ -10,6 +11,7 @@ import games.strategy.engine.framework.startup.ui.panels.main.game.selector.Game
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameSelectorPanel;
 import games.strategy.engine.framework.ui.background.WaitWindow;
 import java.awt.Component;
+import java.awt.Frame;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,8 +19,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
-import lombok.AllArgsConstructor;
+import lombok.experimental.UtilityClass;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.triplea.game.startup.SetupModel;
@@ -31,14 +35,12 @@ import org.triplea.swing.SwingComponents;
  * contents are added to {@link MainPanel} and we set up listeners so that we can change screens by
  * swapping the contents rendered by {@link MainPanel}.
  */
-@AllArgsConstructor
 @Slf4j
+@UtilityClass
 public class MainPanelBuilder {
 
-  private final Runnable quitAction;
-
   /** Creates a MainPanel instance and configures screen transition listeners. */
-  public MainPanel buildMainPanel(
+  public static MainPanel buildMainPanel(
       final HeadedServerSetupModel headedServerSetupModel,
       final GameSelectorModel gameSelectorModel) {
     // Load game shows the saved games as the main menu does, not a bare file chooser
@@ -48,7 +50,6 @@ public class MainPanelBuilder {
 
     final MainPanel mainPanel =
         new MainPanel(
-            quitAction,
             gameSelectorPanel,
             getMainPanelLaunchAction(headedServerSetupModel),
             Optional.ofNullable(headedServerSetupModel.getPanel())
@@ -76,10 +77,13 @@ public class MainPanelBuilder {
   }
 
   /**
-   * Hides the window of the component and launches the selected game off the EDT, a wait window
-   * meanwhile. A game whose map is not installed asks once whether to look for it in the map
-   * repository: then the map is downloaded and the game starts; else, or when the repository has no
-   * such map, the player is told that the game could not start, and the window stays.
+   * Launches the selected game off the EDT, a wait window meanwhile. The window of the component
+   * stays until the game's window shows in front of it ({@code HeadedLaunchAction} hides it then),
+   * its screen covered and locked: a window hidden before would hand the foreground to another
+   * program, so that the game's window opened behind it. A game whose map is not installed asks
+   * once whether to look for it in the map repository: then the map is downloaded and the game
+   * starts; else, or when the repository has no such map, the player is told that the game could
+   * not start, and the window stays.
    *
    * @param whenCancelled runs when the game does not start, eg the player cancelled the map's
    *     download, before the window of the component shows again
@@ -104,7 +108,7 @@ public class MainPanelBuilder {
     gameLoadingWindow.setLocationRelativeTo(frame);
     gameLoadingWindow.setVisible(true);
     gameLoadingWindow.showWait();
-    frame.setVisible(false);
+    final Runnable uncover = coverWhileLoading(frame);
     ThreadRunner.runInNewThread(
         () -> {
           final AtomicBoolean launched = new AtomicBoolean();
@@ -121,6 +125,8 @@ public class MainPanelBuilder {
             }
           } finally {
             gameLoadingWindow.doneWait();
+            // after the game's window hid this one, which it asked for earlier on the same queue
+            SwingUtilities.invokeLater(uncover);
             if (!launched.get()) {
               // back where the game was chosen, also after an error while getting the map
               SwingComponents.setFrameFromComponentVisible(uiPanel);
@@ -131,6 +137,28 @@ public class MainPanelBuilder {
             SwingUtilities.invokeLater(() -> tellNotStarted(frame, notStarted.get()));
           }
         });
+  }
+
+  /**
+   * Covers the window's screen with its plain background and locks it while the game loads: the
+   * setup no longer shows and takes no second start.
+   *
+   * @return uncovers and unlocks the window again
+   */
+  @VisibleForTesting
+  static Runnable coverWhileLoading(final Frame frame) {
+    frame.setEnabled(false);
+    if (!(frame instanceof RootPaneContainer window)) {
+      return () -> frame.setEnabled(true);
+    }
+    final Component glassPane = window.getGlassPane();
+    final JPanel cover = new JPanel();
+    window.setGlassPane(cover);
+    cover.setVisible(true);
+    return () -> {
+      window.setGlassPane(glassPane);
+      frame.setEnabled(true);
+    };
   }
 
   /** Whether the game's map is not installed; a scan that fails counts as installed, as before. */

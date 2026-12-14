@@ -7,8 +7,8 @@ import games.strategy.engine.framework.startup.launcher.ILauncher;
 import games.strategy.engine.framework.startup.ui.MetaSetupPanel;
 import games.strategy.engine.framework.startup.ui.SetupPanel;
 import games.strategy.engine.framework.ui.BackBar;
-import games.strategy.engine.lobby.client.ui.CardList;
 import games.strategy.engine.lobby.crossplay.CrossplayBrowser.Lists;
+import games.strategy.engine.lobby.ui.GameBoard;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.FlowLayout;
@@ -77,6 +77,7 @@ public final class CrossplayPanel extends SetupPanel {
   private final JPanel content = new JPanel(pages);
   private final JPanel online = new JPanel(new BorderLayout(0, 8));
   private final JPanel barActions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+  private final JPanel barMiddle = new JPanel(new BorderLayout());
   private final JLabel loadMessage = new JLabel(" ");
   private final Timer refreshTimer = new Timer(REFRESH_MILLIS, e -> refreshRegularly());
   private final Timer refreshSoon = new Timer(REFRESH_SOON_MILLIS, e -> refresh());
@@ -105,7 +106,7 @@ public final class CrossplayPanel extends SetupPanel {
     this(
         server,
         leave,
-        CardList::installedMapPictures,
+        GameBoard::installedMapPictures,
         CrossplayMemory.newClientSettings(server),
         viewSave);
   }
@@ -129,20 +130,22 @@ public final class CrossplayPanel extends SetupPanel {
     loadMessage.setForeground(LookAndFeel.getSecondaryTextColor());
     loadMessage.setHorizontalAlignment(JLabel.CENTER);
     LookAndFeel.setSmallStyle(loadMessage);
-    // above the lists: the bottom of the window is the chat's
+    // above the lists, in sight whatever the page shows
     loadMessage.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
     online.add(loadMessage, BorderLayout.NORTH);
     content.add(signIn, SIGN_IN);
     content.add(online, ONLINE);
     content.add(new JLabel("Signing in…", JLabel.CENTER), RESUMING);
     barActions.setOpaque(false);
+    barMiddle.setOpaque(false);
 
     setLayout(new BorderLayout());
     // the bar reaches the window edges, as on every screen; the main menu replaces this screen,
     // which keeps the sign-in (cancel)
-    add(
-        new BackBar(MetaSetupPanel.getMainMenuTitle(), TITLE, leave, barActions),
-        BorderLayout.NORTH);
+    final BackBar bar = new BackBar(MetaSetupPanel.getMainMenuTitle(), TITLE, leave, barActions);
+    // between the title and the actions: the switch of the areas and the search, once signed in
+    bar.add(barMiddle, BorderLayout.CENTER);
+    add(bar, BorderLayout.NORTH);
     add(content, BorderLayout.CENTER);
     memory.refreshToken().ifPresentOrElse(this::resume, () -> showSignIn(""));
   }
@@ -207,6 +210,8 @@ public final class CrossplayPanel extends SetupPanel {
     online.add(shown, BorderLayout.CENTER);
     barActions.add(shown.newAccountActions());
     barActions.revalidate();
+    barMiddle.add(shown.newBarMiddle());
+    barMiddle.revalidate();
     loadMessage.setText("Loading...");
     pages.show(content, ONLINE);
     opened.connect();
@@ -334,6 +339,9 @@ public final class CrossplayPanel extends SetupPanel {
     barActions.removeAll();
     barActions.revalidate();
     barActions.repaint();
+    barMiddle.removeAll();
+    barMiddle.revalidate();
+    barMiddle.repaint();
   }
 
   /** Tells the server that the sign-in is over; it also ends on its own after some weeks. */

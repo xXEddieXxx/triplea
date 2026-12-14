@@ -8,13 +8,17 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.ChatRead;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Report;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Username;
 import games.strategy.engine.lobby.crossplay.CrossplaySocket.Listener;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Glyph;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Surface;
-import games.strategy.engine.lobby.crossplay.CrossplayUi.Tone;
+import games.strategy.engine.lobby.ui.ChatTabs;
+import games.strategy.engine.lobby.ui.ChatTabs.Tab;
+import games.strategy.engine.lobby.ui.OnlineUi;
+import games.strategy.engine.lobby.ui.OnlineUi.Glyph;
+import games.strategy.engine.lobby.ui.OnlineUi.Surface;
+import games.strategy.engine.lobby.ui.OnlineUi.Tone;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -69,9 +73,9 @@ import lombok.extern.slf4j.Slf4j;
  * the day between messages of different days. A click on a picture opens the writer's profile, a
  * right click on a message of another player also offers a report and to block the writer.
  *
- * <p>Under a list the chat is folded to a bar with its newest message and the number of new ones,
- * which a click unfolds ({@link #newFolded}); on a page of its own it is all there is ({@link
- * #newPage}).
+ * <p>On the cross-platform screen the chat is a tab of the screen's chat column, which names the
+ * number of new ones ({@link #newTab}); under the board it is folded to a bar with its newest
+ * message and that number, which a click unfolds ({@link #newFolded}).
  *
  * <p>A name or a text is never read as HTML.
  */
@@ -93,8 +97,13 @@ final class CrossplayChat extends JPanel {
   /** As in the app: the oldest messages go when there are more. */
   private static final int MAX_MESSAGES = 200;
 
-  /** How high the messages are under the bar of a folded chat. */
+  /** How high the messages are under the bar of a folded chat, until the player drags it. */
   private static final int UNFOLDED_HEIGHT = 250;
+
+  /** The strip at the top of the unfolded messages that drags their height, as a divider does. */
+  private static final int RESIZE_GRIP = 6;
+
+  private static final int MIN_UNFOLDED_HEIGHT = 120;
 
   private static final int BOTTOM_SLACK = 8;
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -110,16 +119,19 @@ final class CrossplayChat extends JPanel {
   private final JList<Row> list = new JList<>(rows);
   private final CardLayout pages = new CardLayout();
   private final JPanel transcript = new JPanel(pages);
-  private final JLabel hintLabel = CrossplayUi.newQuietText("");
-  private final JLabel note = CrossplayUi.newQuietText("");
+  private final JLabel hintLabel = OnlineUi.newQuietText("");
+  private final JLabel note = OnlineUi.newQuietText("");
   private final JTextField input = new JTextField();
-  private final JButton sendButton = CrossplayUi.newIconButton(Glyph.SEND, "Send", this::send);
+  private final JButton sendButton = OnlineUi.newIconButton(Glyph.SEND, "Send", this::send);
   private final JPanel body = new JPanel(new BorderLayout(0, 6));
-  private final JLabel newest = CrossplayUi.newText("Chat");
-  private final JLabel unread = CrossplayUi.newPill("", Tone.STRONG);
+  private final JLabel newest = OnlineUi.newText("Chat");
+  private final JLabel unread = OnlineUi.newPill("", Tone.STRONG);
   private final JLabel fold = new JLabel();
   private final Timer muteEnd = new Timer(0, e -> showInput());
-  private final boolean folding;
+
+  /** The tab of a chat of the screen's chat column; none for a folded one. */
+  private final transient @Nullable Tab dock;
+
   private final transient Listener listener = this::received;
 
   /** The messages of the open channel by id: oldest first and none twice. */
@@ -143,18 +155,24 @@ final class CrossplayChat extends JPanel {
   private int scrollBottom;
   private int listWidth;
 
+  /**
+   * @param tabs The screen's chat column, which gets a tab for the chat; none for a folded chat.
+   * @param title The name of the chat's tab, eg "Lobby"; empty for a folded chat.
+   */
   private CrossplayChat(
       final CrossplaySession session,
       final CrossplaySocket socket,
       final CrossplayPlayerIcons icons,
       final Consumer<String> showProfile,
-      final boolean folding) {
+      final @Nullable ChatTabs tabs,
+      final String title) {
     super(new BorderLayout(0, 6));
     this.session = session;
     this.socket = socket;
     this.icons = icons;
     this.showProfile = showProfile;
-    this.folding = folding;
+    dock = tabs == null ? null : tabs.newTab(title, this, this::focusInput, this::seenChanged);
+    final boolean folding = dock == null;
     // the server words the refusals
     LookAndFeel.setSmallStyle(note);
     input.putClientProperty("JTextField.placeholderText", "Message");
@@ -173,6 +191,8 @@ final class CrossplayChat extends JPanel {
     if (folding) {
       body.setPreferredSize(new Dimension(0, UNFOLDED_HEIGHT));
       body.setVisible(false);
+      body.setBorder(BorderFactory.createMatteBorder(RESIZE_GRIP, 0, 0, 0, getBackground()));
+      makeHeightDraggable();
       add(newBar(), BorderLayout.NORTH);
     }
     add(body, BorderLayout.CENTER);
@@ -184,7 +204,7 @@ final class CrossplayChat extends JPanel {
   }
 
   /**
-   * A chat under a list or a game: a bar with the newest message, which a click unfolds.
+   * A chat under the board: a bar with the newest message, which a click unfolds.
    *
    * @param showProfile Runs with a username when the player asks for the profile of a writer.
    */
@@ -193,26 +213,68 @@ final class CrossplayChat extends JPanel {
       final CrossplaySocket socket,
       final CrossplayPlayerIcons icons,
       final Consumer<String> showProfile) {
-    return new CrossplayChat(session, socket, icons, showProfile, true);
+    return new CrossplayChat(session, socket, icons, showProfile, null, "");
   }
 
-  /** A chat that fills a page, eg the private one with a friend. */
-  static CrossplayChat newPage(
+  /**
+   * A chat of the screen, eg the lobby's or one with a friend: a tab of its chat column, shown
+   * while a channel is open.
+   *
+   * @param title The name of its tab, eg "Lobby".
+   */
+  static CrossplayChat newTab(
       final CrossplaySession session,
       final CrossplaySocket socket,
       final CrossplayPlayerIcons icons,
-      final Consumer<String> showProfile) {
-    return new CrossplayChat(session, socket, icons, showProfile, false);
+      final Consumer<String> showProfile,
+      final ChatTabs tabs,
+      final String title) {
+    return new CrossplayChat(session, socket, icons, showProfile, tabs, title);
+  }
+
+  /** The chat's tab in the screen's chat column; none for a folded chat. */
+  Optional<Tab> tab() {
+    return Optional.ofNullable(dock);
+  }
+
+  /**
+   * Lets the player drag the top edge of the unfolded messages up and down, like the divider of a
+   * split pane: a higher chat up to most of the window, a lower one down to a few lines.
+   */
+  private void makeHeightDraggable() {
+    final MouseAdapter drag =
+        new MouseAdapter() {
+          @Override
+          public void mouseMoved(final MouseEvent e) {
+            body.setCursor(
+                Cursor.getPredefinedCursor(
+                    e.getY() < RESIZE_GRIP ? Cursor.N_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR));
+          }
+
+          @Override
+          public void mouseDragged(final MouseEvent e) {
+            if (body.getCursor().getType() != Cursor.N_RESIZE_CURSOR) {
+              return;
+            }
+            // dragging up (a negative y) makes the chat higher
+            final int most = Math.max(MIN_UNFOLDED_HEIGHT, getRootPane().getHeight() * 3 / 4);
+            final int height = Math.clamp(body.getHeight() - e.getY(), MIN_UNFOLDED_HEIGHT, most);
+            body.setPreferredSize(new Dimension(0, height));
+            revalidate();
+          }
+        };
+    body.addMouseListener(drag);
+    body.addMouseMotionListener(drag);
   }
 
   /** The folded chat: its newest message, the number of new ones, and the way to unfold it. */
   private Surface newBar() {
-    final JLabel icon = new JLabel(CrossplayUi.newIcon(Glyph.CHAT, 18));
+    final JLabel icon = new JLabel(OnlineUi.newIcon(Glyph.CHAT, 18));
     final JPanel end = new JPanel(new BorderLayout(8, 0));
     end.setOpaque(false);
-    end.add(CrossplayUi.centeredVertically(unread), BorderLayout.CENTER);
+    end.add(OnlineUi.centeredVertically(unread), BorderLayout.CENTER);
     end.add(fold, BorderLayout.EAST);
-    final Surface bar = new Surface(new BorderLayout(10, 0), CrossplayUi.surfaceHigh());
+    final Surface bar = new Surface(new BorderLayout(10, 0), OnlineUi.surfaceHigh());
     bar.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 12));
     bar.add(icon, BorderLayout.WEST);
     bar.add(newest, BorderLayout.CENTER);
@@ -267,7 +329,7 @@ final class CrossplayChat extends JPanel {
             }
           }
         });
-    final JScrollPane scroll = CrossplayUi.newScroll(list);
+    final JScrollPane scroll = OnlineUi.newScroll(list);
     final BoundedRangeModel bar = scroll.getVerticalScrollBar().getModel();
     bar.addChangeListener(e -> keepAtBottom(bar));
     hintLabel.setHorizontalAlignment(SwingConstants.CENTER);
@@ -380,16 +442,42 @@ final class CrossplayChat extends JPanel {
     if (!opened.equals(channel)) {
       showChannel(opened, "Loading…");
       setVisible(true);
+      Optional.ofNullable(dock).ifPresent(Tab::channelOpened);
       load(opened);
     } else if (loadFailed) {
       load(opened);
     }
   }
 
-  /** No channel: a folded chat is not shown at all, a page shows nothing and takes no input. */
+  /**
+   * No channel: a folded or dockable chat is not shown at all, a page shows nothing and takes no
+   * input.
+   */
   void close() {
     showChannel("", "");
-    setVisible(!folding);
+    setVisible(dock != null);
+    Optional.ofNullable(dock).ifPresent(Tab::channelClosed);
+  }
+
+  /** A dockable chat came into the player's view or went out of it. */
+  void seenChanged() {
+    if (isSeen()) {
+      atBottom = true;
+      if (loadFailed && !channel.isEmpty()) {
+        load(channel);
+      }
+    }
+    showSummary();
+  }
+
+  /** The cursor into the input, eg when the chat opens. */
+  void focusInput() {
+    input.requestFocusInWindow();
+  }
+
+  /** Whether the player sees the messages: those there are then not new. */
+  private boolean isSeen() {
+    return dock == null ? body.isVisible() : dock.isSeen();
   }
 
   /** The chat is not needed any more, eg its board closed: it stops listening to the socket. */
@@ -571,9 +659,12 @@ final class CrossplayChat extends JPanel {
             .collect(Collectors.joining("\n"));
   }
 
-  /** The bar of a folded chat: the newest message and how many came since the player looked. */
+  /**
+   * The bar of a folded chat, or the button of a dockable one: the newest message and how many came
+   * since the player looked.
+   */
   private void showSummary() {
-    final boolean open = body.isVisible();
+    final boolean open = isSeen();
     if (open && !messages.isEmpty()) {
       seenUpTo = messages.lastKey();
     }
@@ -586,6 +677,7 @@ final class CrossplayChat extends JPanel {
                 .count();
     unread.setText(String.valueOf(newOnes));
     unread.setVisible(newOnes > 0);
+    Optional.ofNullable(dock).ifPresent(shown -> shown.showUnread(newOnes));
     newest.setText(
         messages.isEmpty()
             ? "Chat"
@@ -596,7 +688,7 @@ final class CrossplayChat extends JPanel {
         messages.isEmpty()
             ? LookAndFeel.getSecondaryTextColor()
             : UIManager.getColor("Label.foreground"));
-    fold.setIcon(CrossplayUi.newIcon(open ? Glyph.DOWN : Glyph.UP, 20));
+    fold.setIcon(OnlineUi.newIcon(open ? Glyph.DOWN : Glyph.UP, 20));
     fold.setToolTipText(open ? "Close chat" : "Open chat");
   }
 
@@ -710,10 +802,10 @@ final class CrossplayChat extends JPanel {
     private static final int MAX_WIDTH = 520;
 
     private final JLabel avatar = new JLabel();
-    private final JLabel name = CrossplayUi.newQuietText("");
+    private final JLabel name = OnlineUi.newQuietText("");
     private final JTextArea text = new JTextArea();
-    private final JLabel time = CrossplayUi.newQuietText("");
-    private final JLabel day = CrossplayUi.newQuietText("");
+    private final JLabel time = OnlineUi.newQuietText("");
+    private final JLabel day = OnlineUi.newQuietText("");
     private final Rectangle bubble = new Rectangle();
     private Color bubbleColor = Color.GRAY;
     private int height;
@@ -791,7 +883,7 @@ final class CrossplayChat extends JPanel {
           top + nameHeight,
           textWidth + 2 * PAD_X,
           textHeight + timeSize.height + 2 * PAD_Y);
-      bubbleColor = row.mine() ? CrossplayUi.primaryContainer() : CrossplayUi.surfaceHigh();
+      bubbleColor = row.mine() ? OnlineUi.primaryContainer() : OnlineUi.surfaceHigh();
       name.setBounds(left + 6, top, Math.max(0, width - left - 6), nameHeight);
       avatar.setBounds(0, top + nameHeight, AVATAR_SIZE, AVATAR_SIZE);
       text.setBounds(bubble.x + PAD_X, bubble.y + PAD_Y, textWidth, textHeight);

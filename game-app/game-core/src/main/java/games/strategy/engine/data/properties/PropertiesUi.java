@@ -26,9 +26,12 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
+import org.triplea.swing.HelpHint;
 import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
@@ -39,7 +42,8 @@ import org.triplea.swing.jpanel.JPanelBuilder;
  * A UI component that displays a collection of game properties and optionally allows them to be
  * edited. Editable on/off properties come first, as check boxes in up to two columns, then the
  * other properties as label and editor rows. Everything is in one column, so a game with many
- * options grows downwards instead of sideways.
+ * options grows downwards instead of sideways. A property with an explanation, its description or
+ * one of {@link GameOptionDescriptions}, has a {@link HelpHint} next to its name.
  */
 public class PropertiesUi extends JPanel {
   private static final long serialVersionUID = 3870459799384582310L;
@@ -82,9 +86,7 @@ public class PropertiesUi extends JPanel {
     for (final IEditableProperty<?> property : properties) {
       rows.add(
           new Row(
-              property.getName(),
-              property.getDescription(),
-              editable ? property.getEditorComponent() : property.getViewComponent()));
+              property, editable ? property.getEditorComponent() : property.getViewComponent()));
     }
     layoutRows(rows);
   }
@@ -165,9 +167,14 @@ public class PropertiesUi extends JPanel {
         new ComponentAdapter() {
           @Override
           public void componentResized(final ComponentEvent e) {
+            // a column is as wide as its widest card, eg a long name with its help hint
+            final int columnWidth =
+                cards.stream()
+                    .mapToInt(card -> card.getPreferredSize().width)
+                    .reduce(COLUMN_WIDTH, Math::max);
             final int count =
                 Math.clamp(
-                    (room.getWidth() + GROUP_GAP) / (COLUMN_WIDTH + GROUP_GAP),
+                    (room.getWidth() + GROUP_GAP) / (columnWidth + GROUP_GAP),
                     1,
                     Math.max(1, cards.size()));
             // laid out again only when the number of columns changes
@@ -249,7 +256,7 @@ public class PropertiesUi extends JPanel {
 
   private static JPanel newSwitchesPanel(final List<Row> switches, final int maxWidth) {
     final JPanel panel = new JPanel(new GridLayout(0, 2, 24, 2));
-    switches.forEach(row -> panel.add(row.editor));
+    switches.forEach(row -> panel.add(row.nameCell));
     if (panel.getPreferredSize().width > maxWidth) {
       panel.setLayout(new GridLayout(0, 1, 0, 2));
     }
@@ -262,7 +269,7 @@ public class PropertiesUi extends JPanel {
     for (final Row row : values) {
       // top-aligned, so that the label of a tall editor stays next to its first line
       panel.add(
-          row.label,
+          row.nameCell,
           new GridBagConstraintsBuilder(0, y)
               .anchor(GridBagConstraintsAnchor.NORTHWEST)
               .insets(y == 0 ? 0 : 8, 0, 0, 16)
@@ -285,7 +292,7 @@ public class PropertiesUi extends JPanel {
     int y = 0;
     for (final Row row : values) {
       panel.add(
-          row.label,
+          row.nameCell,
           new GridBagConstraintsBuilder(0, y)
               .weightX(1)
               .anchor(GridBagConstraintsAnchor.WEST)
@@ -357,22 +364,37 @@ public class PropertiesUi extends JPanel {
         .build();
   }
 
-  /** Shows only the properties whose name contains the text, ignoring case. */
+  /** Shows only the properties whose name or explanation contains the text, ignoring case. */
   void filter(final String text) {
     final String searched = text.strip().toLowerCase(Locale.ROOT);
-    layoutRows(
-        rows.stream().filter(row -> row.name.toLowerCase(Locale.ROOT).contains(searched)).toList());
+    layoutRows(rows.stream().filter(row -> row.matches(searched)).toList());
   }
 
-  /** One property: its name and its editor, and for all but check boxes a label. */
+  /**
+   * Shows the properties' current values in their editors, eg after a rule set was loaded behind
+   * them; keeps the layout and the scroll position, unlike a new {@code PropertiesUi}.
+   */
+  public void refreshValues() {
+    rows.forEach(Row::showValue);
+  }
+
+  /**
+   * One property: its name and its editor, and for all but check boxes a label; with a "?" whose
+   * tool tip explains the property, where there is an explanation.
+   */
   private static final class Row {
+    private final IEditableProperty<?> property;
     private final String name;
     private final JComponent editor;
     // check boxes show the name themselves, so that clicking it toggles them
     private final @Nullable JLabel label;
+    private final String help;
+    // the name, by its check box or label, and the "?" beside it
+    private final JComponent nameCell;
 
-    Row(final String name, @Nullable final String description, final JComponent editor) {
-      this.name = name;
+    Row(final IEditableProperty<?> property, final JComponent editor) {
+      this.property = property;
+      this.name = property.getName();
       this.editor = editor;
       // a read-only check box is disabled, it would paint the name grey; it keeps a label
       if (editor instanceof JCheckBox checkBox
@@ -383,16 +405,45 @@ public class PropertiesUi extends JPanel {
       } else {
         label = new JLabel(name);
       }
-      if (description != null && !description.isEmpty()) {
-        editor.setToolTipText(description);
-        if (label != null) {
-          label.setToolTipText(description);
-        }
+      final String description = property.getDescription();
+      // a map's own options have no description; the engine's have one in the language files
+      help =
+          description != null && !description.isEmpty()
+              ? description
+              : GameOptionDescriptions.find(name).orElse("");
+      final JComponent named = label == null ? editor : label;
+      if (help.isEmpty()) {
+        nameCell = named;
+      } else {
+        final Box box = Box.createHorizontalBox();
+        box.add(named);
+        box.add(Box.createHorizontalStrut(4));
+        box.add(new HelpHint(name, help));
+        box.add(Box.createHorizontalGlue());
+        nameCell = box;
       }
     }
 
     boolean isSwitch() {
       return label == null;
+    }
+
+    boolean matches(final String searched) {
+      return name.toLowerCase(Locale.ROOT).contains(searched)
+          || help.toLowerCase(Locale.ROOT).contains(searched);
+    }
+
+    void showValue() {
+      final Object value = property.getValue();
+      // setting a value the editor's own listener writes back is harmless: it is the same value
+      if (editor instanceof JCheckBox checkBox && value instanceof Boolean on) {
+        checkBox.setSelected(on);
+      } else if (editor instanceof JSpinner spinner && value != null) {
+        spinner.setValue(value);
+      } else if (editor instanceof JTextComponent text) {
+        text.setText(value == null ? "" : value.toString());
+      }
+      editor.repaint();
     }
   }
 }

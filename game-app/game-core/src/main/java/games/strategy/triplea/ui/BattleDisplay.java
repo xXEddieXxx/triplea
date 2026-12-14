@@ -22,6 +22,7 @@ import games.strategy.triplea.delegate.battle.casualty.CasualtyUtil;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.panels.map.MapPanel;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitOwner;
@@ -77,7 +78,6 @@ import org.triplea.java.Interruptibles;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.swing.ScrollableJPanel;
 import org.triplea.swing.SwingAction;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 
 /** Displays a running battle. */
@@ -267,12 +267,7 @@ public class BattleDisplay extends JPanel {
       dicePanel.setDiceRoll(dice);
     }
     casualties.setNotification(killed, damaged, dependents);
-    killed.addAll(updateKilledUnits(killed, player));
-    if (player.equals(defender)) {
-      defenderModel.removeCasualties(killed);
-    } else {
-      attackerModel.removeCasualties(killed);
-    }
+    removeCasualties(player, killed);
     casualties.setVisible(true);
   }
 
@@ -281,13 +276,22 @@ public class BattleDisplay extends JPanel {
       final Collection<Unit> killed,
       final Map<Unit, Collection<Unit>> dependents) {
     casualties.setNotificationShort(killed, dependents);
-    killed.addAll(updateKilledUnits(killed, player));
-    if (player.equals(defender)) {
-      defenderModel.removeCasualties(killed);
-    } else {
-      attackerModel.removeCasualties(killed);
-    }
+    removeCasualties(player, killed);
     casualties.setVisible(true);
+  }
+
+  /**
+   * Takes the killed units and the units that die with them off the player's side. The given
+   * collections are not changed: callers may hand in unmodifiable lists, eg cross-platform play.
+   */
+  private void removeCasualties(final GamePlayer player, final Collection<Unit> killed) {
+    final Collection<Unit> gone = new ArrayList<>(killed);
+    gone.addAll(updateKilledUnits(killed, player));
+    if (player.equals(defender)) {
+      defenderModel.removeCasualties(gone);
+    } else {
+      attackerModel.removeCasualties(gone);
+    }
   }
 
   void changedUnitsNotification(
@@ -335,8 +339,7 @@ public class BattleDisplay extends JPanel {
   void endBattle(final String message, final Window enclosingFrame) {
     steps.walkToLastStep();
     final Action close =
-        SwingAction.of(
-            message + " : (Press Space to Close)", e -> enclosingFrame.setVisible(false));
+        SwingAction.of(message + "  ·  Close (Space)", e -> enclosingFrame.setVisible(false));
     SwingUtilities.invokeLater(() -> actionButton.setAction(close));
   }
 
@@ -645,7 +648,7 @@ public class BattleDisplay extends JPanel {
     // press space to continue
     SwingKeyBinding.addKeyBinding(
         this,
-        KeyCode.SPACE,
+        Hotkey.CONTINUE_BATTLE.getKey(),
         () ->
             Optional.ofNullable(actionButton.getAction()) //
                 .ifPresent(a -> a.actionPerformed(null)));
@@ -758,13 +761,16 @@ public class BattleDisplay extends JPanel {
           UnitSeparator.categorize(
               killed, UnitSeparator.SeparatorCategories.builder().dependents(dependents).build());
       categorizeUnits(killedIter, false, false);
-      damaged.removeAll(killed);
-      if (!damaged.isEmpty()) {
+      // the damaged that survived; the caller's collection stays as it is
+      final Collection<Unit> survivors = new ArrayList<>(damaged);
+      survivors.removeAll(killed);
+      if (!survivors.isEmpty()) {
         this.damaged.add(new JLabel("Damaged"));
       }
       final Iterable<UnitCategory> damagedIter =
           UnitSeparator.categorize(
-              damaged, UnitSeparator.SeparatorCategories.builder().dependents(dependents).build());
+              survivors,
+              UnitSeparator.SeparatorCategories.builder().dependents(dependents).build());
       categorizeUnits(damagedIter, true, true);
       invalidate();
       validate();

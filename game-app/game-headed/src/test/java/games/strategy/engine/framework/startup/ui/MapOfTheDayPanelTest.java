@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import games.strategy.engine.framework.map.file.system.loader.InstalledMap;
 import games.strategy.engine.framework.map.file.system.loader.InstalledMapsListing;
+import games.strategy.engine.framework.startup.ui.MapOfTheDayPanel.Choice;
 import games.strategy.engine.framework.startup.ui.MapOfTheDayPanel.FeaturedMap;
+import games.strategy.engine.framework.startup.ui.MapOfTheDayPanel.Selection;
 import games.strategy.triplea.settings.ClientSetting;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -17,6 +19,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.sonatype.goodies.prefs.memory.MemoryPreferences;
 import org.triplea.http.client.lobby.maps.listing.MapDownloadItem;
+import org.triplea.http.client.lobby.maps.listing.MapTag;
 import org.triplea.map.description.file.MapDescriptionYaml;
 import org.triplea.map.description.file.MapDescriptionYaml.MapGame;
 
@@ -81,7 +85,7 @@ final class MapOfTheDayPanelTest {
             .installedMap(givenMapWithoutGame("broken_map"))
             .build();
 
-    assertThat(MapOfTheDayPanel.featuredMaps(listing, List.of()))
+    assertThat(MapOfTheDayPanel.featuredMaps(listing, List.of(), null))
         .as("the tutorial is a lesson; a map without game XML cannot be played")
         .extracting(FeaturedMap::title)
         .containsExactly("1914 Cow Empires", "World War II Global");
@@ -101,7 +105,8 @@ final class MapOfTheDayPanelTest {
             List.of(
                 givenDownload("World War II Global"),
                 givenDownload("270BC"),
-                givenDownload("Tutorial")));
+                givenDownload("Tutorial")),
+            null);
 
     assertThat(featured)
         .as("the installed Global map can be played, 270BC is to install; the tutorial never shows")
@@ -109,14 +114,105 @@ final class MapOfTheDayPanelTest {
         .containsExactly(tuple("270BC", false), tuple("World War II Global", true));
   }
 
+  @DisplayName("The map played last shows first, even beside an easy map")
+  @Test
+  void lastPlayedMapComesFirst() throws IOException {
+    final Path lastGame = givenGameXml("1914-cow-empires");
+    final List<FeaturedMap> maps = givenInstalledClassicAndEmpires(lastGame);
+
+    final Selection selection =
+        MapOfTheDayPanel.select(
+            maps, lastGame, MapOfTheDayPanel.easyMapNames(List.of()), LocalDate.of(2026, 12, 14));
+
+    assertThat(maps.get(selection.first()).title())
+        .as("the player continues where they left off, not with the starter map Classic")
+        .isEqualTo("1914 Cow Empires");
+    assertThat(selection.choice()).isEqualTo(Choice.LAST_PLAYED);
+  }
+
+  @DisplayName("A new player gets an easy map, an installed one before one to download")
+  @Test
+  void newPlayerGetsEasyMap() throws IOException {
+    final List<MapDownloadItem> downloads =
+        List.of(givenEasyDownload("Medieval"), givenDownload("270BC"));
+    final List<FeaturedMap> maps =
+        MapOfTheDayPanel.featuredMaps(
+            InstalledMapsListing.builder()
+                .installedMap(givenMap("1914-cow-empires", "Empires"))
+                .installedMap(givenMap("world_war_ii_revised", "Revised"))
+                .build(),
+            downloads,
+            null);
+    final Set<String> easyMaps = MapOfTheDayPanel.easyMapNames(downloads);
+
+    final Selection selection =
+        MapOfTheDayPanel.select(maps, null, easyMaps, LocalDate.of(2026, 12, 14));
+
+    assertThat(easyMaps)
+        .as("the server tags Medieval easy; Revised is a starter map; 270BC is neither")
+        .contains("medieval", "worldwariirevised")
+        .doesNotContain("270bc");
+    assertThat(maps.get(selection.first()).title())
+        .as("Medieval comes first by name but needs a download; the installed Revised plays now")
+        .isEqualTo("World War II Revised");
+    assertThat(selection.choice()).isEqualTo(Choice.FOR_BEGINNERS);
+  }
+
+  @DisplayName("Without a map played or an easy one, the map of the day shows first")
+  @Test
+  void otherwiseMapOfTheDay() throws IOException {
+    final LocalDate day = LocalDate.of(2026, 12, 14);
+    final List<FeaturedMap> maps =
+        MapOfTheDayPanel.featuredMaps(
+            InstalledMapsListing.builder()
+                .installedMap(givenMap("1914-cow-empires", "Empires"))
+                .build(),
+            List.of(givenDownload("270BC"), givenDownload("Medieval")),
+            givenGameXml("deleted_map"));
+
+    final Selection selection =
+        MapOfTheDayPanel.select(maps, givenGameXml("deleted_map"), Set.of(), day);
+
+    assertThat(selection)
+        .as("a last game no longer installed counts as none; nothing is easy, so the date decides")
+        .extracting(Selection::first, Selection::choice)
+        .containsExactly(MapOfTheDayPanel.mapOfTheDay(3, day), Choice.OF_THE_DAY);
+  }
+
+  private List<FeaturedMap> givenInstalledClassicAndEmpires(final Path lastGame)
+      throws IOException {
+    return MapOfTheDayPanel.featuredMaps(
+        InstalledMapsListing.builder()
+            .installedMap(givenMap("world_war_ii_classic", "Classic"))
+            .installedMap(givenMap("1914-cow-empires", "Empires"))
+            .build(),
+        List.of(),
+        lastGame);
+  }
+
+  /** The game XML {@link #givenMap} writes for the map. */
+  private Path givenGameXml(final String mapName) {
+    return mapsFolder.resolve(mapName).resolve("map").resolve("games").resolve("game.xml");
+  }
+
+  private static MapDownloadItem givenEasyDownload(final String mapName) {
+    return givenDownload(
+        mapName,
+        List.of(MapTag.builder().name("difficulty").value("easy").displayOrder(1).build()));
+  }
+
   private static MapDownloadItem givenDownload(final String mapName) {
+    return givenDownload(mapName, List.of());
+  }
+
+  private static MapDownloadItem givenDownload(final String mapName, final List<MapTag> tags) {
     return MapDownloadItem.builder()
         .mapName(mapName)
         .downloadUrl("https://github.com/triplea-maps/" + mapName + "/archive/master.zip")
         .previewImageUrl("https://example.org/" + mapName.replace(' ', '_') + ".png")
         .description("<b>" + mapName + "</b>")
         .lastCommitDateEpochMilli(1L)
-        .mapTags(List.of())
+        .mapTags(tags)
         .downloadSizeInBytes(1_000_000L)
         .build();
   }

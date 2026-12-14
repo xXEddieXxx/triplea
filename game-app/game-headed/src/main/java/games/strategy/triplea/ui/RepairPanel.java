@@ -18,7 +18,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import org.triplea.java.collections.IntegerMap;
-import org.triplea.swing.SwingComponents;
 
 class RepairPanel extends ActionPanel {
   private static final long serialVersionUID = 3045997038627313714L;
@@ -74,7 +73,7 @@ class RepairPanel extends ActionPanel {
         () -> {
           removeAll();
           actionLabel.setText(gamePlayer.getName() + " repair");
-          add(SwingComponents.leftBox(actionLabel));
+          add(actionLabel);
 
           buyButton.setText(BUY);
           add(newButtonRow(buyButton, createDoneButton()));

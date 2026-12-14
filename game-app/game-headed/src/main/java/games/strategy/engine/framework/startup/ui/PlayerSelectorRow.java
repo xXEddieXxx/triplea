@@ -86,7 +86,7 @@ public class PlayerSelectorRow implements PlayerCountrySelection {
 
     alliances = null;
     if (!playerAlliances.contains(playerName)) {
-      final String alliancesLabelText = playerAlliances.toString();
+      final String alliancesLabelText = String.join(", ", playerAlliances);
       alliances = new JButton(alliancesLabelText);
       alliances.setToolTipText(
           I18nEngineFramework.get()

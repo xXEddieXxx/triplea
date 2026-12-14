@@ -40,7 +40,7 @@ final class SettingsWindowTest {
       "While the main window is on screen, Settings are its page, the link of its bar goes back")
   @Test
   void settingsArePageOfTheMainWindow() throws Exception {
-    SwingUtilities.invokeAndWait(() -> SettingsWindow.INSTANCE.open(null));
+    SwingUtilities.invokeAndWait(SettingsWindow.INSTANCE::open);
 
     SwingUtilities.invokeAndWait(mainWindow.back);
 
@@ -55,14 +55,36 @@ final class SettingsWindowTest {
   @DisplayName("Settings open again after another page or a game replaced them")
   @Test
   void settingsOpenAgainAfterBeingReplaced() throws Exception {
-    SwingUtilities.invokeAndWait(() -> SettingsWindow.INSTANCE.open(null));
+    SwingUtilities.invokeAndWait(SettingsWindow.INSTANCE::open);
 
     SwingUtilities.invokeAndWait(mainWindow.whenLeft);
-    SwingUtilities.invokeAndWait(() -> SettingsWindow.INSTANCE.open(null));
+    SwingUtilities.invokeAndWait(SettingsWindow.INSTANCE::open);
 
     assertThat(mainWindow.events)
         .as("the replaced page must not block the next one")
         .containsExactly("show Settings", "show Settings");
+  }
+
+  @DisplayName("After a game window left the settings, eg as it closed, they open again")
+  @Test
+  void settingsOpenAgainAfterTheGameWindowLeftThem() throws Exception {
+    final FakeMainWindow gameWindow = new FakeMainWindow();
+    final List<String> closed = new ArrayList<>();
+    SwingUtilities.invokeAndWait(
+        () ->
+            SettingsWindow.INSTANCE.openAsPageOf(
+                gameWindow, SettingType.IN_GAME, List.of(), () -> closed.add("game updated")));
+
+    SwingUtilities.invokeAndWait(gameWindow.whenLeft);
+    SwingUtilities.invokeAndWait(
+        () ->
+            SettingsWindow.INSTANCE.openAsPageOf(
+                mainWindow, SettingType.IN_GAME, List.of(), () -> {}));
+
+    assertThat(closed).as("leaving runs the game's update once").containsExactly("game updated");
+    assertThat(mainWindow.events)
+        .as("the dead game window no longer holds the settings")
+        .containsExactly("show Settings");
   }
 
   /** The accessible names of the buttons, eg "Back to Main menu" of an icon-only link back. */

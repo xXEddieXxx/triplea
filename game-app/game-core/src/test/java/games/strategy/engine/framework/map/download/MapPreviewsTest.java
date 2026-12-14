@@ -19,6 +19,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class MapPreviewsTest {
+  @DisplayName("A GitHub page address of a preview becomes the raw picture of the default branch")
+  @Test
+  void githubPageBecomesRawPicture() {
+    final String fromServer =
+        "https://github.com/triplea-maps/11_rings_of_power/blob/master/preview.png?raw=true";
+
+    assertThat(MapPreviews.rawPictureUrl(fromServer))
+        .as("GitHub sends blob/master on to blob/main without raw=true: a web page, no picture")
+        .isEqualTo(
+            "https://raw.githubusercontent.com/triplea-maps/11_rings_of_power/HEAD/preview.png");
+    assertThat(MapPreviews.rawPictureUrl("https://example.org/maps/preview.png"))
+        .as("other addresses stay as they are")
+        .isEqualTo("https://example.org/maps/preview.png");
+  }
+
   @DisplayName("A preview has the shape of the box of a row, whatever the shape of the picture")
   @Test
   void previewFillsRow() {

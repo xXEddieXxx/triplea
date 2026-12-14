@@ -18,6 +18,9 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import games.strategy.engine.lobby.crossplay.CrossplayChat.Row;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.ChatMessage;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Tokens;
+import games.strategy.engine.lobby.ui.ChatDock;
+import games.strategy.engine.lobby.ui.ChatDock.Place;
+import games.strategy.engine.lobby.ui.ChatTabs;
 import java.awt.Component;
 import java.awt.Container;
 import java.net.URI;
@@ -57,8 +60,13 @@ final class CrossplayChatTest {
     SwingUtilities.invokeAndWait(
         () ->
             chat =
-                CrossplayChat.newPage(
-                    session, socket, new CrossplayPlayerIcons(session, () -> {}), profile -> {}));
+                CrossplayChat.newTab(
+                    session,
+                    socket,
+                    new CrossplayPlayerIcons(session, () -> {}),
+                    profile -> {},
+                    new ChatTabs(),
+                    "Lobby"));
   }
 
   @AfterEach
@@ -332,6 +340,49 @@ final class CrossplayChatTest {
     whenOpened("lobby");
 
     awaitShown("back again");
+  }
+
+  @DisplayName("The chat button counts new messages until the chat opens over the window")
+  @Test
+  void chatButtonCountsUntilOpened() throws Exception {
+    givenHistory("/chat/lobby", message(1, "lobby", "bob", "old news"));
+    final ChatTabs tabs = new ChatTabs();
+    final CrossplayChat lobby = givenChatIn(tabs);
+    final ChatDock<ChatTabs> dock = tabs.dock();
+    SwingUtilities.invokeAndWait(() -> lobby.open("lobby"));
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> assertThat(lobby.shownText()).contains("old news"));
+    whenReceived(live(message(2, "lobby", "carol", "anyone?")));
+    assertThat(dock.button().getToolTipText())
+        .as("carol's message came while the chat was closed")
+        .isEqualTo("Chat · 1 new");
+
+    SwingUtilities.invokeAndWait(() -> dock.button().doClick());
+
+    assertThat(dock.where())
+        .as("a narrow screen has no dock: the chat floats")
+        .isEqualTo(Place.FLOATING);
+    assertThat(dock.button().getToolTipText()).as("the player sees it now").isEqualTo("Chat");
+  }
+
+  private CrossplayChat givenChatIn(final ChatTabs tabs) throws Exception {
+    final CrossplaySession session =
+        CrossplaySession.newSession(
+            CrossplayClient.newClient(URI.create(server.baseUrl())),
+            new Tokens("a1", "r1", "alice", false, null));
+    final AtomicReference<CrossplayChat> chat = new AtomicReference<>();
+    SwingUtilities.invokeAndWait(
+        () ->
+            chat.set(
+                CrossplayChat.newTab(
+                    session,
+                    socket,
+                    new CrossplayPlayerIcons(session, () -> {}),
+                    profile -> {},
+                    tabs,
+                    "Lobby")));
+    return chat.get();
   }
 
   private void givenHistory(final String path, final String... messages) {

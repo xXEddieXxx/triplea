@@ -57,6 +57,7 @@ import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.JLabelBuilder;
 import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.JPanelBuilder;
+import tools.map.making.ui.EddiesMapEditor;
 import tools.map.making.ui.MapCreator;
 
 /// Window that allows for map downloads and removal: a `BackBar` with the title, then the tabs
@@ -368,6 +369,15 @@ public class DownloadMapsWindow extends JFrame {
             .foregroundColor(LookAndFeel.getSecondaryTextColor())
             .build());
     makeYourOwn.add(mapCreator);
+    final JButton eddiesMapEditor =
+        new JButtonBuilder()
+            .title(EddiesMapEditor.TITLE)
+            .toolTip(EddiesMapEditor.DESCRIPTION)
+            .actionListener(() -> EddiesMapEditor.open(content))
+            .build();
+    LookAndFeel.setBorderlessButtonStyle(eddiesMapEditor);
+    eddiesMapEditor.setForeground(LookAndFeel.getAccentColor());
+    makeYourOwn.add(eddiesMapEditor);
     final JButton importZip =
         new JButtonBuilder()
             .title("Import a map zip...")

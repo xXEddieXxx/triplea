@@ -8,6 +8,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.MouseDetails;
 import games.strategy.triplea.ui.panels.map.MapPanel;
 import games.strategy.triplea.ui.panels.map.MapSelectionListener;
@@ -58,10 +59,11 @@ public class UnitScroller {
   private static final String UNIT_SCROLLER_TOOLTIP =
       "Go through your units that can still move this phase.";
   private static final String PREVIOUS_UNITS_TOOLTIP =
-      "Previous units that can still move (press ',')";
-  private static final String NEXT_UNITS_TOOLTIP = "Next units that can still move (press '.')";
+      Hotkey.PREVIOUS_UNITS.withKeys("Previous units that can still move");
+  private static final String NEXT_UNITS_TOOLTIP =
+      Hotkey.NEXT_UNITS.withKeys("Next units that can still move");
   private static final String SKIP_UNITS_TOOLTIP =
-      "Skip these units until the next move phase (press Space)";
+      Hotkey.SKIP_UNITS.withKeys("Skip these units until the next move phase");
   private static final String WAKE_ALL_TOOLTIP =
       "Wake up all skipped and sleeping units, so the scroller shows them again";
 

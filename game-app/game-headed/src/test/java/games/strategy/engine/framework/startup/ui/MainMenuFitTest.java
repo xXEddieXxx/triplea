@@ -10,16 +10,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 final class MainMenuFitTest {
-  /** The entries and the menu's footer with their least room. */
+  /** The entries with their least room. */
   private static final int MENU_ALWAYS = 500;
 
-  /** Stage at least 320 x 280; each area 380 wide, the band 200 high; the logo 100 high. */
+  /**
+   * Stage at least 320 x 280; forum and updates 380 wide, the tip 280, the band 200 high; the logo
+   * 100 high.
+   */
   private static final Map<Part, Dimension> LEAST =
       Map.of(
           Part.BRAND, new Dimension(0, 100),
           Part.MAP_OF_THE_DAY, new Dimension(320, 280),
           Part.COMMUNITY, new Dimension(380, 200),
-          Part.UPDATES, new Dimension(380, 180));
+          Part.UPDATES, new Dimension(380, 180),
+          Part.TIP, new Dimension(280, 120));
 
   @DisplayName("A large window shows every part")
   @Test
@@ -35,7 +39,32 @@ final class MainMenuFitTest {
     assertThat(fitting(759, 900))
         .as("380 + 380 do not fit into 759")
         .contains(Part.MAP_OF_THE_DAY, Part.COMMUNITY)
-        .doesNotContain(Part.UPDATES);
+        .doesNotContain(Part.UPDATES, Part.TIP);
+  }
+
+  @DisplayName("The tip goes first, before the forum and the updates")
+  @Test
+  void narrowBandDropsTipFirst() {
+    assertThat(fitting(1039, 900))
+        .as("380 + 380 fit into 1039, with the tip's 280 they need 1040")
+        .contains(Part.COMMUNITY, Part.UPDATES)
+        .doesNotContain(Part.TIP);
+  }
+
+  @DisplayName("The tip goes when it would make the band too high for the map")
+  @Test
+  void tallTipDrops() {
+    final Map<Part, Dimension> tallTip =
+        Map.of(
+            Part.MAP_OF_THE_DAY, new Dimension(320, 280),
+            Part.COMMUNITY, new Dimension(380, 200),
+            Part.UPDATES, new Dimension(380, 180),
+            Part.TIP, new Dimension(280, 300));
+
+    assertThat(MainMenuFit.fittingParts(new Dimension(1600, 579), MENU_ALWAYS, tallTip))
+        .as("forum and updates leave the map 379, the tip would leave it 279")
+        .contains(Part.COMMUNITY, Part.UPDATES)
+        .doesNotContain(Part.TIP);
   }
 
   @DisplayName("The band goes when the map of the day would get too low above it")
@@ -44,7 +73,7 @@ final class MainMenuFitTest {
     assertThat(fitting(1600, 479))
         .as("the map needs 280 above the band's 200; 479 leaves it 279")
         .contains(Part.MAP_OF_THE_DAY)
-        .doesNotContain(Part.COMMUNITY, Part.UPDATES);
+        .doesNotContain(Part.COMMUNITY, Part.UPDATES, Part.TIP);
   }
 
   @DisplayName("The updates go when they would make the band too high for the map")

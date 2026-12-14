@@ -7,6 +7,7 @@ import games.strategy.engine.data.ChangeAttachmentChange;
 import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
+import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.ResourceCollection;
 import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Territory;
@@ -15,7 +16,9 @@ import games.strategy.engine.data.events.GameDataChangeListener;
 import games.strategy.engine.data.events.TerritoryListener;
 import games.strategy.engine.data.events.ZoomMapListener;
 import games.strategy.engine.framework.GameDataUtils;
+import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.triplea.Constants;
+import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.image.UnitImageFactory;
@@ -34,6 +37,7 @@ import games.strategy.ui.ImageScrollerLargeView;
 import games.strategy.ui.ImageScrollerSmallView;
 import games.strategy.ui.Util;
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -44,10 +48,17 @@ import java.awt.KeyboardFocusManager;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.PointerInfo;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
@@ -57,8 +68,10 @@ import java.awt.image.BufferedImage;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -67,6 +80,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.swing.SwingUtilities;
@@ -96,6 +111,8 @@ public class MapPanel extends ImageScrollerLargeView {
   @Getter private @Nullable Territory currentTerritory;
 
   private @Nullable Territory highlightedTerritory;
+  // the territory of the keyboard cursor, null until a key of the cursor is first pressed
+  private @Nullable Territory cursorTerritory;
   private final TerritoryHighlighter territoryHighlighter = new TerritoryHighlighter();
   private final ImageScrollerSmallView smallView;
   // units the mouse is currently over
@@ -278,6 +295,31 @@ public class MapPanel extends ImageScrollerLargeView {
             updateMouseHoverState(convert(e), e.getX(), e.getY());
           }
         });
+    addKeyListener(
+        new KeyAdapter() {
+          @Override
+          public void keyPressed(final KeyEvent e) {
+            MapCursorKey.of(e)
+                .ifPresent(
+                    key -> {
+                      e.consume();
+                      useCursorKey(key);
+                    });
+          }
+        });
+    // the keyboard cursor shows while the map has the focus
+    addFocusListener(
+        new FocusAdapter() {
+          @Override
+          public void focusGained(final FocusEvent e) {
+            repaint();
+          }
+
+          @Override
+          public void focusLost(final FocusEvent e) {
+            repaint();
+          }
+        });
     // When map is scrolled, update information about what we're hovering over.
     model.addListener(
         () ->
@@ -338,6 +380,135 @@ public class MapPanel extends ImageScrollerLargeView {
         notifyMouseEnterUnit(tuple.getSecond(), tuple.getFirst());
       }
     }
+  }
+
+  private void useCursorKey(final MapCursorKey key) {
+    if (cursorTerritory == null) {
+      // the first key shows the cursor where the player looks; a click key then clicks there
+      startCursor().ifPresent(this::moveCursorTo);
+      if (key.isMove() || cursorTerritory == null) {
+        return;
+      }
+    }
+    if (key.isMove()) {
+      final MapData mapData = uiContext.getMapData();
+      final Map<Territory, Point> neighbours = new HashMap<>();
+      try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+        gameData
+            .getMap()
+            .getNeighbors(cursorTerritory)
+            .forEach(neighbour -> neighbours.put(neighbour, mapData.getCenter(neighbour)));
+      }
+      final Dimension wrapSize =
+          new Dimension(
+              mapData.scrollWrapX() ? model.getMaxWidth() : 0,
+              mapData.scrollWrapY() ? model.getMaxHeight() : 0);
+      key.nearestInDirection(mapData.getCenter(cursorTerritory), neighbours, wrapSize)
+          .ifPresent(this::moveCursorTo);
+    } else {
+      clickCursor(key);
+    }
+  }
+
+  /** The territory under the mouse, else the capital of the player whose turn it is. */
+  private Optional<Territory> startCursor() {
+    if (currentTerritory != null) {
+      return Optional.of(currentTerritory);
+    }
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      final List<Territory> territories = gameData.getMap().getTerritories();
+      return playerOnTurn()
+          .flatMap(
+              player ->
+                  TerritoryAttachment.getFirstOwnedCapitalOrFirstUnownedCapital(
+                      player, gameData.getMap()))
+          .or(() -> territories.stream().findFirst());
+    }
+  }
+
+  private Optional<GamePlayer> playerOnTurn() {
+    return Optional.ofNullable(gameData.getSequence().getStep()).map(GameStep::getPlayerId);
+  }
+
+  /**
+   * Moves the keyboard cursor and tells the listeners as if the mouse entered the territory, so the
+   * status bar, the territory tab and a planned move's route follow it.
+   */
+  private void moveCursorTo(final Territory territory) {
+    cursorTerritory = territory;
+    currentTerritory = territory;
+    notifyMouseEntered(territory);
+    notifyMouseMoved(
+        territory, newCursorDetails(territory, MouseEvent.MOUSE_MOVED, MouseEvent.NOBUTTON, 0));
+    describeCursor(territory);
+    if (!isShowing(territory)) {
+      // the scroll listener then reports this territory, not the one under the mouse
+      highlightedTerritory = territory;
+      centerOnTerritoryIgnoringMapLock(territory);
+    }
+    repaint();
+  }
+
+  private void clickCursor(final MapCursorKey key) {
+    final Territory territory = cursorTerritory;
+    final int button = key.isRightClick() ? MouseEvent.BUTTON3 : MouseEvent.BUTTON1;
+    // Enter is a Shift click, which selects all units of the territory that can move
+    final int modifiers = key == MapCursorKey.CLICK ? InputEvent.SHIFT_DOWN_MASK : 0;
+    final MouseDetails md =
+        newCursorDetails(territory, MouseEvent.MOUSE_RELEASED, button, modifiers);
+    notifyMouseMoved(territory, md);
+    notifyTerritorySelected(territory, md);
+    if (!unitSelectionListeners.isEmpty()) {
+      final List<Unit> units =
+          playerOnTurn().map(player -> key.clickedUnits(territory, player)).orElse(List.of());
+      notifyUnitSelected(units, territory, md);
+    }
+  }
+
+  /** A mouse event at the territory's centre, as if the mouse did there what the key does. */
+  private MouseDetails newCursorDetails(
+      final Territory territory, final int id, final int button, final int modifiers) {
+    final Point centre = uiContext.getMapData().getCenter(territory);
+    final var event =
+        new MouseEvent(
+            this,
+            id,
+            System.currentTimeMillis(),
+            modifiers,
+            (int) ((centre.x - getXOffset()) * scale),
+            (int) ((centre.y - getYOffset()) * scale),
+            1,
+            false,
+            button);
+    return new MouseDetails(event, centre.x, centre.y);
+  }
+
+  private void describeCursor(final Territory territory) {
+    final String where =
+        territory.isWater()
+            ? territory.getName() + ", sea zone"
+            : territory.getName() + ", owned by " + territory.getOwner().getName();
+    getAccessibleContext().setAccessibleName("Map, cursor on " + where);
+  }
+
+  @Override
+  public AccessibleContext getAccessibleContext() {
+    if (accessibleContext == null) {
+      accessibleContext =
+          new AccessibleJComponent() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public AccessibleRole getAccessibleRole() {
+              return AccessibleRole.PANEL;
+            }
+          };
+      accessibleContext.setAccessibleName("Map");
+      accessibleContext.setAccessibleDescription(
+          "Arrow keys move the cursor between territories, Enter clicks the cursor's territory,"
+              + " Shift+Enter right clicks it, Shift and the arrow keys scroll the map");
+    }
+    return accessibleContext;
   }
 
   private void recreateTiles(final GameData data, final UiContext uiContext) {
@@ -442,6 +613,11 @@ public class MapPanel extends ImageScrollerLargeView {
       final HighlightDelay highlightDelay) {
     centerOnTerritoryIgnoringMapLock(territory);
     highlightedTerritory = territory;
+    if (cursorTerritory != null) {
+      // eg the unit scroller's next units or find territory take a keyboard cursor along
+      cursorTerritory = territory;
+      describeCursor(territory);
+    }
     territoryHighlighter.highlight(territory, animationDuration.frameCount, highlightDelay.delayMs);
   }
 
@@ -655,6 +831,9 @@ public class MapPanel extends ImageScrollerLargeView {
     if (currentTerritory != null) {
       currentTerritory = GameDataUtils.translateIntoOtherGameData(currentTerritory, data);
     }
+    if (cursorTerritory != null) {
+      cursorTerritory = GameDataUtils.translateIntoOtherGameData(cursorTerritory, data);
+    }
     clearPendingDrawOperations();
     // Try to mitigate race condition where game data is set after shutting down the executor
     // technically there's no guarantee because the executor can be shut down after the if check
@@ -779,6 +958,9 @@ public class MapPanel extends ImageScrollerLargeView {
         g2d.drawImage(image, transform, this);
       }
     }
+    if (cursorTerritory != null && isFocusOwner()) {
+      drawCursor(g2d, mapData.getPolygons(cursorTerritory));
+    }
     // draw the tiles nearest us first
     // then draw farther away
     updateUndrawnTiles(undrawnTiles, 30);
@@ -794,6 +976,39 @@ public class MapPanel extends ImageScrollerLargeView {
             }
             SwingUtilities.invokeLater(MapPanel.this::repaint);
           });
+    }
+  }
+
+  /**
+   * Outlines the cursor's territory in the accent colour over a dark halo, so it shows on light and
+   * dark maps alike; on a map that wraps around also its copies across the edges.
+   */
+  private void drawCursor(final Graphics2D g2d, final List<Polygon> polygons) {
+    final float width = (float) (3 / scale);
+    final List<Integer> shiftsX =
+        uiContext.getMapData().scrollWrapX()
+            ? List.of(-model.getMaxWidth(), 0, model.getMaxWidth())
+            : List.of(0);
+    final List<Integer> shiftsY =
+        uiContext.getMapData().scrollWrapY()
+            ? List.of(-model.getMaxHeight(), 0, model.getMaxHeight())
+            : List.of(0);
+    g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    for (final int shiftX : shiftsX) {
+      for (final int shiftY : shiftsY) {
+        final AffineTransform transform =
+            AffineTransform.getTranslateInstance(
+                shiftX - (double) getXOffset(), shiftY - (double) getYOffset());
+        for (final Polygon polygon : polygons) {
+          final Shape outline = transform.createTransformedShape(polygon);
+          g2d.setStroke(new BasicStroke(width * 3));
+          g2d.setColor(new Color(0, 0, 0, 150));
+          g2d.draw(outline);
+          g2d.setStroke(new BasicStroke(width));
+          g2d.setColor(LookAndFeel.getAccentColor());
+          g2d.draw(outline);
+        }
+      }
     }
   }
 

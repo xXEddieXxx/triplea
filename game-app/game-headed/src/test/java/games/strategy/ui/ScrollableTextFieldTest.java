@@ -2,21 +2,76 @@ package games.strategy.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import games.strategy.ui.ScrollableTextField.ArrowIcon;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.triplea.swing.IntTextField;
 
-/**
- * Lives in game-headed because the arrow button images are assets that only this module has on its
- * classpath.
- */
 final class ScrollableTextFieldTest {
+  @Test
+  @DisplayName("The buttons keep some room from the field, they do not touch it")
+  void roomBetweenFieldAndButtons() {
+    final ScrollableTextField field = new ScrollableTextField(0, 10);
+    field.setSize(field.getPreferredSize());
+    layOut(field);
+
+    final Component text = field.getComponent(0);
+    final Container upAndDown = (Container) field.getComponent(1);
+    final Component upButton = upAndDown.getComponent(0);
+
+    assertThat(upAndDown.getX() + upButton.getX() - (text.getX() + text.getWidth()))
+        .as("eg in the purchase window, field and arrow buttons apart")
+        .isGreaterThanOrEqualTo(4);
+  }
+
+  @Test
+  @DisplayName("The arrows are painted in the button's text color, so they show on dark themes")
+  void arrowsInTextColor() {
+    final JButton button = new JButton();
+    button.setForeground(Color.WHITE);
+    final BufferedImage image = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+    final Graphics2D g = image.createGraphics();
+
+    ArrowIcon.MAX.paintIcon(button, g, 2, 2);
+    g.dispose();
+
+    assertThat(image.getRGB(2 + 4, 2))
+        .as("the bar of the max arrow at its top, in the text color")
+        .isEqualTo(Color.WHITE.getRGB());
+  }
+
+  @Test
+  @DisplayName("Each button says what it does")
+  void buttonsHaveToolTips() {
+    final ScrollableTextField field = new ScrollableTextField(0, 10);
+
+    assertThat(buttonsOf(field))
+        .extracting(JButton::getToolTipText)
+        .as("one more, one less, as many as possible, none")
+        .containsExactly("One more", "One less", "As many as possible", "None");
+  }
+
+  private static List<JButton> buttonsOf(final ScrollableTextField field) {
+    return Arrays.stream(field.getComponents())
+        .filter(JPanel.class::isInstance)
+        .flatMap(pair -> Arrays.stream(((JPanel) pair).getComponents()))
+        .filter(JButton.class::isInstance)
+        .map(JButton.class::cast)
+        .toList();
+  }
+
   @Test
   void minimumSizeIsPreferredSize() {
     final ScrollableTextField textField = new ScrollableTextField(0, 5);

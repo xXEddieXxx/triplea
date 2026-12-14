@@ -1,6 +1,7 @@
 package games.strategy.triplea.ui.menubar.help;
 
 import games.strategy.engine.framework.ui.GameNotesView;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.nio.file.Path;
 import javax.swing.Action;
@@ -16,7 +17,7 @@ import org.triplea.util.LocalizeHtml;
 class GameNotesMenu {
   private static final String gameNotesTitle = "Game Notes";
 
-  Action buildMenu(final String gameNotes, final Path mapLocation) {
+  Action buildMenu(final Component parent, final String gameNotes, final Path mapLocation) {
     return SwingAction.of(
         gameNotesTitle,
         e ->
@@ -24,13 +25,15 @@ class GameNotesMenu {
                 () -> {
                   final JDialog dialog =
                       InformationDialog.createDialog(
-                          notesPanel(gameNotes, mapLocation), gameNotesTitle);
+                          parent, notesPanel(gameNotes, mapLocation), gameNotesTitle);
                   Dimension size = dialog.getSize();
                   size.width = Math.min(size.width, 400);
                   size.height = Math.min(size.height, 300);
                   size.width = Math.max(size.width, 800);
                   size.height = Math.max(size.height, 600);
                   dialog.setSize(size);
+                  // the new size moved its middle
+                  dialog.setLocationRelativeTo(dialog.getOwner());
                   dialog.setVisible(true);
                 }));
   }

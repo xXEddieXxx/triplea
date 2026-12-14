@@ -9,10 +9,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import games.strategy.engine.lobby.client.login.LoginResult;
+import games.strategy.engine.lobby.client.ui.LobbyGamePanel.Section;
 import games.strategy.engine.lobby.client.ui.LobbyGameTableModel.Column;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,9 +29,9 @@ final class LobbyGamePanelTest {
   // id too
   private List<List<String>> games = List.of();
 
-  @DisplayName("Games waiting for players come first, then the others, each by host")
+  @DisplayName("The one page of the board has the open games, then the running ones")
   @Test
-  void openGamesFirst() {
+  void sectionsOfOnePage() {
     givenGames(
         List.of(
             List.of("anna", "In Progress"),
@@ -39,9 +40,38 @@ final class LobbyGamePanelTest {
 
     final LobbyGamePanel panel = givenPanel();
 
-    assertThat(shownGameIds(panel))
-        .as("a player looks for a game to join, not for running games")
-        .containsExactly("Bot_2", "Zed", "anna");
+    assertThat(shownBySection(panel))
+        .as("no Games | Lobby split: the open games and the running ones share the page, by host")
+        .containsExactly(List.of(), List.of("Bot_2", "Zed"), List.of("anna"));
+  }
+
+  @DisplayName("A game the player hosts is on top of the page, also while it waits for players")
+  @Test
+  void hostedGamesAreThePlayers() {
+    givenGames(List.of(List.of("anna", "In Progress"), List.of("guest", "Waiting")));
+
+    final LobbyGamePanel panel = givenPanel();
+
+    assertThat(shownBySection(panel))
+        .as("the guest hosts a game: it is the guest's own, not one to join")
+        .containsExactly(List.of("guest"), List.of(), List.of("anna"));
+  }
+
+  @DisplayName("The search of the bar keeps the games whose texts have it")
+  @Test
+  void search() {
+    givenGames(
+        List.of(
+            List.of("anna", "Waiting", "pacific"),
+            List.of("bob", "Waiting", "europe"),
+            List.of("carl", "In Progress", "pacific")));
+    final LobbyGamePanel panel = givenPanel();
+
+    panel.search(" PACIFIC ");
+
+    assertThat(shownBySection(panel))
+        .as("whatever the case and the spaces, in every section")
+        .containsExactly(List.of(), List.of("anna"), List.of("carl"));
   }
 
   @DisplayName("Available and waiting games are open, others are not")
@@ -55,31 +85,31 @@ final class LobbyGamePanelTest {
         .containsExactly(true, true, false);
   }
 
-  @DisplayName("An open game is highlighted under Open games, a running one is under Running")
+  @DisplayName("An open game is highlighted under Open games with Join, a running one has Watch")
   @Test
   void sections() {
     givenGames(List.of(List.of("anna", "Available"), List.of("bob", "In Progress")));
 
     assertThat(givenPanel().cards())
-        .as("the accent color marks the games a player can join")
-        .extracting(LobbyCard::section, LobbyCard::highlighted, LobbyCard::status)
-        .containsExactly(tuple(0, true, "Available"), tuple(1, false, "In Progress"));
+        .as("the accent color and the main button mark the games a player can join")
+        .extracting(
+            LobbyCard::section, LobbyCard::highlighted, LobbyCard::status, LobbyCard::action)
+        .containsExactly(
+            tuple(0, true, "Available", "Join"), tuple(1, false, "In Progress", "Watch"));
   }
 
-  @DisplayName("The selected game stays selected when the games change and it moves")
+  @DisplayName("A game that started moves from the open games to the running ones")
   @Test
-  void selectionSurvivesUpdates() {
+  void startedGamesMove() {
     givenGames(List.of(List.of("anna", "Available"), List.of("bob", "Available")));
     final LobbyGamePanel panel = givenPanel();
-    panel.getGameList().getList().setSelectedIndex(1);
 
-    // anna's game started: bob moves to the top
     games = List.of(List.of("anna", "In Progress"), List.of("bob", "Available"));
     panel.gamesChanged();
 
-    assertThat(panel.getGameList().getSelected().map(LobbyCard::id))
-        .as("the lobby updates its games all the time, the player's choice must stay")
-        .contains("bob");
+    assertThat(shownBySection(panel))
+        .as("the lobby updates its games all the time")
+        .containsExactly(List.of(), List.of("bob"), List.of("anna"));
   }
 
   @DisplayName("Moderators see on a game card when it started, other players do not")
@@ -157,11 +187,10 @@ final class LobbyGamePanelTest {
         .thenAnswer(call -> games.get(call.getArgument(0)).get(0));
   }
 
-  /** The games in the order the list shows them. */
-  private static List<String> shownGameIds(final LobbyGamePanel panel) {
-    final var model = panel.getGameList().getList().getModel();
-    return IntStream.range(0, model.getSize())
-        .mapToObj(index -> model.getElementAt(index).id())
+  /** The games' ids of each section of the page, top to bottom. */
+  private static List<List<String>> shownBySection(final LobbyGamePanel panel) {
+    return Stream.of(Section.values())
+        .map(section -> panel.shownIn(section).stream().map(LobbyCard::id).toList())
         .toList();
   }
 }

@@ -255,10 +255,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
     forum.stubFor(
         get(urlPathEqualTo("/api/user/ann-lee/posts")).willReturn(aResponse().withBody(POSTED)));
 
-    final List<GameThread> threads =
-        NodeBbGameThreads.withSession(
-                "http://localhost:" + forum.port() + "/", PLAY_BY_FORUM, SESSION)
-            .threadsOf(ANN);
+    final List<GameThread> threads = givenSignedInReader().threadsOf(ANN);
 
     assertThat(threads)
         .as("read by the player's name in the forum's addresses; the games as above")
@@ -283,9 +280,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
             .willReturn(aResponse().withBody(PAGE)));
 
     final ThreadPage page =
-        NodeBbGameThreads.withSession(
-                "http://localhost:" + forum.port() + "/", PLAY_BY_FORUM, SESSION)
-            .page(GameThread.of(103, "103/pacific", "Pacific"), 2);
+        givenSignedInReader().page(GameThread.of(103, "103/pacific", "Pacific"), 2);
 
     assertThat(page.pageCount())
         .as("the order named: the forum orders by the signed-in player's setting otherwise")
@@ -495,7 +490,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
 
   private NodeBbGameThreads givenSignedInReader() {
     return NodeBbGameThreads.withSession(
-        "http://localhost:" + forum.port() + "/", PLAY_BY_FORUM, SESSION);
+        NodeBbForum.TRIPLEA.at("http://localhost:" + forum.port() + "/"), SESSION);
   }
 
   @DisplayName("Browsing shows the category's games, the last answered first, without pinned notes")
@@ -532,8 +527,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
             "1-triplea_103_3rus.tsvg",
             "");
 
-    final Path file =
-        NodeBbGameThreads.withSession(forumUrl, PLAY_BY_FORUM, SESSION).download(saveGame, folder);
+    final Path file = NodeBbGameThreads.withSession(forumUrl, SESSION).download(saveGame, folder);
 
     assertThat(file).as("named as in the forum").hasFileName("1-triplea_103_3rus.tsvg");
     assertThat(Files.readAllBytes(file)).as("the forum's bytes").containsExactly(1, 2, 3);
@@ -563,14 +557,102 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
     final String forumUrl = "http://localhost:" + forum.port();
 
     final Optional<Player> player =
-        NodeBbGameThreads.withSession(forumUrl, PLAY_BY_FORUM, "s%3Aabc").signedInPlayer();
+        NodeBbGameThreads.withSession(forumUrl, "s%3Aabc").signedInPlayer();
     final Optional<Player> guest =
-        NodeBbGameThreads.withSession(forumUrl, PLAY_BY_FORUM, "s%3Aold").signedInPlayer();
+        NodeBbGameThreads.withSession(forumUrl, "s%3Aold").signedInPlayer();
 
     assertThat(player)
         .as("the session's player, the name unescaped as the forum shows it")
         .contains(new Player("O'Neil", "oneil"));
     assertThat(guest).as("a session that ran out signs in no one").isEmpty();
+  }
+
+  @DisplayName(
+      "axisandallies.org: its categories are browsed newest first over pages, a new game starts in"
+          + " Play Boardgames, and every request carries the proof-of-life cookie")
+  @Test
+  void axisAndAlliesForum() throws Exception {
+    givenAxisAndAlliesForum();
+
+    final NodeBbGameThreads reader =
+        NodeBbGameThreads.withSession(
+            NodeBbForum.AXIS_AND_ALLIES.at("http://localhost:" + forum.port() + "/forums"),
+            SESSION);
+    final List<GameThread> league = reader.browse(reader.gameCategories().get(1));
+    final Optional<GameThread> started = reader.startThread("Global 1940", "Who joins?");
+
+    assertThat(league)
+        .as("both pages of League, the game on both counted once, the last answered first")
+        .extracting(GameThread::topicId)
+        .containsExactly(8, 7);
+    assertThat(started).as("the new game's thread").map(GameThread::topicId).contains(120);
+    assertThat(forum.findAll(anyRequestedFor(anyUrl())))
+        .as("its Cloudflare rule lets only requests with the plugin's cookie through")
+        .hasSize(4)
+        .allSatisfy(
+            request ->
+                assertThat(request.getHeader("Cookie"))
+                    .isEqualTo("express.sid=" + SESSION + "; nbb_human=1"));
+  }
+
+  private void givenAxisAndAlliesForum() {
+    // an older NodeBB: "recently_replied" would list the oldest games first
+    forum.stubFor(
+        get(urlEqualTo("/forums/api/category/29?sort=newest_to_oldest"))
+            .willReturn(
+                aResponse()
+                    .withBody(
+                        """
+                        {"topics": [{"tid": 7, "title": "Old", "lastposttime": 100}],
+                         "pagination": {"currentPage": 1, "pageCount": 2}}""")));
+    forum.stubFor(
+        get(urlEqualTo("/forums/api/category/29?sort=newest_to_oldest&page=2"))
+            .willReturn(
+                aResponse()
+                    .withBody(
+                        """
+                        {"topics": [{"tid": 7, "title": "Old", "lastposttime": 100},
+                                    {"tid": 8, "title": "New", "lastposttime": 200}],
+                         "pagination": {"currentPage": 2, "pageCount": 2}}""")));
+    forum.stubFor(
+        get(urlEqualTo("/forums/api/config"))
+            .willReturn(aResponse().withBody("{\"uid\": 7, \"csrf_token\": \"token-1\"}")));
+    forum.stubFor(
+        post(urlEqualTo("/forums/api/v3/topics"))
+            .withRequestBody(
+                equalToJson(
+                    "{\"cid\": 16, \"title\": \"Global 1940\", \"content\": \"Who joins?\"}"))
+            .willReturn(aResponse().withBody("{\"response\": {\"tid\": 120}}")));
+  }
+
+  @DisplayName("A forum is known by its address: the cookie goes to axisandallies.org only")
+  @Test
+  void forumIsKnownByAddress() throws Exception {
+    forum.stubFor(get(urlEqualTo("/api/config")).willReturn(aResponse().withBody("{\"uid\": 0}")));
+
+    NodeBbGameThreads.withSession("http://localhost:" + forum.port(), SESSION).signedInPlayer();
+
+    assertThat(NodeBbForum.ofUrl("https://www.axisandallies.org/forums/"))
+        .as("the address a game's poster and the login use, with or without the slash")
+        .contains(NodeBbForum.AXIS_AND_ALLIES);
+    forum.verify(
+        getRequestedFor(urlEqualTo("/api/config"))
+            .withHeader("Cookie", equalTo("express.sid=" + SESSION)));
+  }
+
+  @DisplayName("Cloudflare's challenge instead of the forum's answer says so: no sign-in helps")
+  @Test
+  void cloudflareChallengeIsNamed() {
+    forum.stubFor(
+        get(urlEqualTo("/api/config"))
+            .willReturn(aResponse().withStatus(403).withHeader("cf-mitigated", "challenge")));
+    final NodeBbGameThreads reader =
+        NodeBbGameThreads.withSession("http://localhost:" + forum.port(), SESSION);
+
+    assertThatThrownBy(reader::signedInPlayer)
+        .as("not \"a valid login\", which would send the player to sign in again")
+        .isInstanceOf(RefusedException.class)
+        .hasMessageContaining("bot protection");
   }
 
   @DisplayName("A redirect is not followed, so the player's session stays with the forum")
@@ -580,7 +662,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
         get(urlEqualTo("/api/user/ann/topics"))
             .willReturn(aResponse().withStatus(302).withHeader("Location", "/elsewhere")));
     final NodeBbGameThreads reader =
-        NodeBbGameThreads.withSession("http://localhost:" + forum.port(), PLAY_BY_FORUM, SESSION);
+        NodeBbGameThreads.withSession("http://localhost:" + forum.port(), SESSION);
 
     assertThatThrownBy(() -> reader.threadsOf(new Player("Ann", "ann")))
         .as("the redirect is an error, not a way to another page")
@@ -592,7 +674,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
   @Test
   void foreignSaveGameIsNotDownloaded(@TempDir final Path folder) {
     final NodeBbGameThreads reader =
-        NodeBbGameThreads.withSession("http://localhost:" + forum.port(), PLAY_BY_FORUM, SESSION);
+        NodeBbGameThreads.withSession("http://localhost:" + forum.port(), SESSION);
     final SaveGame foreign = new SaveGame(URI.create("https://evil.example/x.tsvg"), "x.tsvg", "");
 
     assertThatThrownBy(() -> reader.download(foreign, folder))
@@ -605,7 +687,7 @@ final class NodeBbGameThreadsTest extends AbstractClientSettingTestCase {
   @Test
   void downloadStaysBelowForumPath(@TempDir final Path folder) {
     final String forumUrl = "http://localhost:" + forum.port() + "/forums/";
-    final NodeBbGameThreads reader = NodeBbGameThreads.withSession(forumUrl, 0, SESSION);
+    final NodeBbGameThreads reader = NodeBbGameThreads.withSession(forumUrl, SESSION);
 
     for (final String link : List.of("../elsewhere/x.tsvg", "%2e%2e/elsewhere/x.tsvg")) {
       final SaveGame elsewhere = new SaveGame(URI.create(forumUrl + link), "x.tsvg", "");

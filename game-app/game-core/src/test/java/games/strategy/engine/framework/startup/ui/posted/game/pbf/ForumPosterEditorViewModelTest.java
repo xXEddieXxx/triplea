@@ -500,18 +500,31 @@ class ForumPosterEditorViewModelTest extends AbstractClientSettingTestCase {
     assertThat(viewModel.hasKeptToken()).as("so it counts as kept no more").isFalse();
   }
 
-  @DisplayName("On the A&A forum a kept token's hint offers no new threads: TripleA starts none")
+  @DisplayName("On the A&A forum a kept token's hint offers signing in for new threads")
   @Test
-  void keptTokenOnAaForumOffersNoNewThread() {
+  void keptTokenOnAaForumOffersNewThread() {
     ClientSetting.aaForumToken.setValueAndFlush("token".toCharArray());
     final ForumPosterEditorViewModel viewModel = new ForumPosterEditorViewModel(readyCallback);
 
     viewModel.setForumSelection(NodeBbForumPoster.AXIS_AND_ALLIES_ORG_DISPLAY_NAME);
 
     assertThat(viewModel.getSignInText())
-        .as("signing in there would not let TripleA start one")
+        .as("signed in there, TripleA starts the thread in Play Boardgames")
         .contains("login token kept from before")
-        .doesNotContain("new threads");
+        .contains("new threads");
+  }
+
+  @DisplayName("Signed in to the A&A forum, a new game starts its own thread there")
+  @Test
+  void signedInOnAaForumStartsThread() {
+    ClientSetting.aaForumSession.setValueAndFlush("session".toCharArray());
+    final ForumPosterEditorViewModel viewModel = new ForumPosterEditorViewModel(readyCallback);
+
+    viewModel.setForumSelection(NodeBbForumPoster.AXIS_AND_ALLIES_ORG_DISPLAY_NAME);
+
+    assertThat(viewModel.isNewThread())
+        .as("its game categories are known, as TripleA Mobile knows them")
+        .isTrue();
   }
 
   @DisplayName("On forums.triplea-game.org a kept token's hint offers signing in for new threads")

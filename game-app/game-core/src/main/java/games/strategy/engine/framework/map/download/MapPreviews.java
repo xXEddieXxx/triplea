@@ -22,6 +22,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 import javax.swing.ImageIcon;
@@ -67,6 +69,10 @@ public final class MapPreviews {
 
   private static final int TIMEOUT_MILLIS = 10_000;
 
+  // github.com/<owner>/<repo>/blob/<branch>/<path>, with or without ?raw=true
+  private static final Pattern GITHUB_BLOB =
+      Pattern.compile("https://github\\.com/([^/]+/[^/]+)/blob/[^/]+/([^?#]+)(?:[?#].*)?");
+
   /** Downloads three previews at a time, so that a slow map host blocks no other work. */
   private static final ExecutorService LOADER =
       Executors.newFixedThreadPool(
@@ -107,7 +113,7 @@ public final class MapPreviews {
   }
 
   /** Whether the preview could not be loaded, eg it is missing on the server. */
-  boolean hasFailed(final String url) {
+  public boolean hasFailed(final String url) {
     return failed.contains(url);
   }
 
@@ -171,7 +177,7 @@ public final class MapPreviews {
   }
 
   private static Optional<BufferedImage> read(final String url) throws IOException {
-    final URL previewUrl = URI.create(url).toURL();
+    final URL previewUrl = URI.create(rawPictureUrl(url)).toURL();
     // from the web through the proxy of the settings, like map downloads
     final URLConnection connection =
         previewUrl.getProtocol().startsWith("http")
@@ -180,8 +186,28 @@ public final class MapPreviews {
     connection.setConnectTimeout(TIMEOUT_MILLIS);
     connection.setReadTimeout(TIMEOUT_MILLIS);
     try (InputStream stream = connection.getInputStream()) {
-      return Optional.ofNullable(ImageIO.read(stream));
+      final Optional<BufferedImage> picture = Optional.ofNullable(ImageIO.read(stream));
+      if (picture.isEmpty()) {
+        // eg a web page instead of the picture: no exception, so say it here
+        log.info("The map preview {} is no picture", previewUrl);
+      }
+      return picture;
     }
+  }
+
+  /**
+   * The address of the picture itself for a picture of a map's repository on GitHub. The map server
+   * gives {@code https://github.com/<owner>/<repo>/blob/master/<path>?raw=true}; GitHub sends that
+   * on to the page of the file on the repository's default branch, eg main, and drops {@code
+   * raw=true}, so a web page comes back instead of the picture. The raw address on {@code HEAD},
+   * the default branch whatever its name, gives the picture. Other addresses stay as they are.
+   */
+  @VisibleForTesting
+  static String rawPictureUrl(final String url) {
+    final Matcher blob = GITHUB_BLOB.matcher(url);
+    return blob.matches()
+        ? "https://raw.githubusercontent.com/" + blob.group(1) + "/HEAD/" + blob.group(2)
+        : url;
   }
 
   /**

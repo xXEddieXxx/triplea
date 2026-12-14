@@ -11,6 +11,7 @@ import games.strategy.engine.framework.startup.mc.ClientModel;
 import games.strategy.engine.framework.startup.mc.HeadedLaunchAction;
 import games.strategy.engine.framework.startup.mc.HeadedPlayerTypes;
 import games.strategy.engine.framework.startup.mc.ServerModel;
+import games.strategy.engine.framework.startup.mc.ServerModel.Hosting;
 import games.strategy.engine.framework.startup.ui.ClientSetupPanel;
 import games.strategy.engine.framework.startup.ui.LocalSetupPanel;
 import games.strategy.engine.framework.startup.ui.MetaSetupPanel;
@@ -21,7 +22,6 @@ import games.strategy.engine.framework.startup.ui.panels.main.game.selector.Save
 import games.strategy.engine.framework.startup.ui.posted.game.pbem.PbemSetupPanel;
 import games.strategy.engine.framework.startup.ui.posted.game.pbf.PbfSetupPanel;
 import games.strategy.engine.lobby.client.login.LobbyLogin;
-import games.strategy.engine.lobby.client.login.LoginMode;
 import games.strategy.engine.lobby.client.login.LoginResult;
 import games.strategy.engine.lobby.client.ui.LobbyModel;
 import games.strategy.engine.lobby.client.ui.LobbyPanel;
@@ -41,6 +41,7 @@ import javax.swing.SwingUtilities;
 import lombok.Getter;
 import lombok.Setter;
 import org.triplea.game.client.HeadedGameRunner;
+import org.triplea.swing.EventThreadJOptionPane;
 import org.triplea.swing.SwingComponents;
 
 /** This class provides a way to switch between different ISetupPanel displays. */
@@ -52,6 +53,8 @@ public class HeadedServerSetupModel {
 
   @Setter private Consumer<SetupPanel> panelChangeListener;
   @Getter @Setter private JFrame ui;
+  // set in a client started for one game, eg of the lobby: what to do instead of the main menu
+  private @Nullable Runnable oneGameDone;
 
   public HeadedServerSetupModel(final GameSelectorModel gameSelectorModel) {
     this(gameSelectorModel, save -> SavedGameLoader.load(gameSelectorModel, save));
@@ -64,8 +67,29 @@ public class HeadedServerSetupModel {
     this.saveGameLoader = saveGameLoader;
   }
 
+  /**
+   * Shows the main menu; in a client started for one game of the lobby ({@link #playOneGame}) ends
+   * that client instead, as its lobby, in the window it came from, is the player's menu.
+   */
   public void showSelectType() {
+    if (oneGameDone != null) {
+      oneGameDone.run();
+      return;
+    }
     setGameTypePanel(new MetaSetupPanel(this));
+  }
+
+  /**
+   * Makes this a client for one game, eg hosted or joined from the lobby, which starts a client of
+   * its own: wherever it would show the main menu, {@code done} runs instead, eg to end the client,
+   * so no second main menu shows. That is when a joined game was left or could not be joined, when
+   * the connection to the host or hosting the game failed (after the message saying why), when the
+   * player cancelled the host options (quietly), and when the player leaves the setup screen of the
+   * game. A host whose game ended goes back to that setup screen, where the game stays open in the
+   * lobby.
+   */
+  public void playOneGame(final Runnable done) {
+    oneGameDone = done;
   }
 
   /**
@@ -189,9 +213,33 @@ public class HeadedServerSetupModel {
    * Starts the game server and then displays the game start screen, awaiting remote game clients.
    */
   public ServerModel showServer() {
-    final ServerModel serverModel = new ServerModel(gameSelectorModel, new HeadedLaunchAction(ui));
-    if (serverModel.initialize()) {
+    return showServer(
+        new ServerModel(gameSelectorModel, new HeadedLaunchAction(ui)),
+        () ->
+            // the one message of a failure (ServerModel only logs it); blocks until closed, so a
+            // one-game client ends only after the player read it
+            EventThreadJOptionPane.showMessageDialog(
+                ui,
+                "The game could not be hosted, eg its network port is in use. Close any other"
+                    + " TripleA game you are hosting or choose another port, and check your"
+                    + " firewall.",
+                "Host a game",
+                JOptionPane.ERROR_MESSAGE));
+  }
+
+  @VisibleForTesting
+  ServerModel showServer(final ServerModel serverModel, final Runnable tellNotHosted) {
+    final Hosting hosting = serverModel.initialize();
+    if (hosting == Hosting.HOSTED) {
       onServerMessengerCreated(serverModel);
+      return serverModel;
+    }
+    if (hosting == Hosting.FAILED) {
+      tellNotHosted.run();
+    }
+    // the player stays where Host was chosen; a one-game client has no menu to stay on
+    if (oneGameDone != null) {
+      SwingUtilities.invokeLater(oneGameDone);
     }
     return serverModel;
   }
@@ -225,18 +273,24 @@ public class HeadedServerSetupModel {
    */
   public void showClient() {
     Preconditions.checkState(!SwingUtilities.isEventDispatchThread());
-    final ClientModel model =
+    showClient(
         new ClientModel(
             gameSelectorModel,
             this::showSelectType,
             new HeadedLaunchAction(ui),
             HeadedGameRunner::showMainFrame,
             HeadedGameRunner::clientLeftGame,
-            HeadedPlayerTypes.CLIENT_PLAYER);
+            HeadedPlayerTypes.CLIENT_PLAYER));
+  }
+
+  @VisibleForTesting
+  void showClient(final ClientModel model) {
     if (model.createClientMessenger(ui)) {
       SwingUtilities.invokeLater(() -> setGameTypePanel(new ClientSetupPanel(model)));
     } else {
+      // createClientMessenger already said why, in a dialog that waited until it was closed
       model.cancel();
+      SwingUtilities.invokeLater(this::showSelectType);
     }
   }
 
@@ -250,13 +304,11 @@ public class HeadedServerSetupModel {
   }
 
   /**
-   * Executes a login sequence prompting the user for their lobby username+password and sends it to
-   * server. If successful the user is presented with the lobby frame. Failure cases are handled and
-   * user is presented with another try, or they can abort. In the abort case this method is a
-   * no-op.
+   * Shows the sign-in of the lobby in the main window, as the cross-platform one; once signed in,
+   * the lobby. Leaving it shows the main menu again.
    */
   public void login() {
-    new LobbyLogin(ui).promptLogin(LoginMode.REGISTRATION_NOT_REQUIRED).ifPresent(this::showLobby);
+    setGameTypePanel(new LobbyLogin(this::showLobby, this::showSelectType));
   }
 
   /** Shows the lobby in the main window; leaving it shows the main menu again. */

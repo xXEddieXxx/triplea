@@ -8,6 +8,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
 import games.strategy.ui.OverlayIcon;
@@ -31,7 +32,6 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import org.triplea.swing.JLabelBuilder;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 
 /**
@@ -47,7 +47,6 @@ public class TerritoryDetailPanel extends JPanel {
   private final JButton showOdds = new JButton("Battle calculator");
   private final JButton addAttackers = new JButton("Add attackers");
   private final JButton addDefenders = new JButton("Add defenders");
-  private final JButton findTerritoryButton;
   private final JLabel nameLabel = new JLabelBuilder().bold().adjustFontSize(4).build();
   private final JLabel summaryLabel =
       new JLabelBuilder().foregroundColor(LookAndFeel.getSecondaryTextColor()).build();
@@ -55,7 +54,8 @@ public class TerritoryDetailPanel extends JPanel {
   private final JLabel unitInfo =
       new JLabelBuilder().bold().border(BorderFactory.createEmptyBorder(10, 0, 0, 0)).build();
   private final JScrollPane units = new JScrollPane();
-  private final JPanel buttons = new JPanel(new GridLayout(2, 2, 6, 6));
+  // the calculator across the top, its two add buttons side by side below
+  private final JPanel buttons = new JPanel(new BorderLayout(0, 6));
   private @Nullable Territory currentTerritory;
   private final TripleAFrame frame;
 
@@ -73,9 +73,6 @@ public class TerritoryDetailPanel extends JPanel {
               }
             });
 
-    findTerritoryButton = new JButton(new FindTerritoryAction(frame));
-    findTerritoryButton.setText("Find territory");
-
     initLayout();
   }
 
@@ -84,20 +81,24 @@ public class TerritoryDetailPanel extends JPanel {
     setBorder(BorderFactory.createEmptyBorder(10, 12, 0, 8));
 
     showOdds.addActionListener(e -> BattleCalculatorDialog.show(frame, currentTerritory, gameData));
-    showOdds.setToolTipText("The odds of a battle here (Ctrl+B)");
-    addAttackers.addActionListener(e -> BattleCalculatorDialog.addAttackers(currentTerritory));
+    showOdds.setToolTipText(Hotkey.BATTLE_CALCULATOR.withKeys("The odds of a battle here"));
+    addAttackers.addActionListener(
+        e -> BattleCalculatorDialog.addAttackers(frame, currentTerritory, gameData));
     addAttackers.setToolTipText(
-        "Add the units here as attackers to the battle calculator (Ctrl+A)");
-    addDefenders.addActionListener(e -> BattleCalculatorDialog.addDefenders(currentTerritory));
+        Hotkey.ADD_ATTACKERS.withKeys(
+            "Add the units here as attackers to the battle calculator, opening it if needed"));
+    addDefenders.addActionListener(
+        e -> BattleCalculatorDialog.addDefenders(frame, currentTerritory, gameData));
     addDefenders.setToolTipText(
-        "Add the units here as defenders to the battle calculator (Ctrl+D)");
-    findTerritoryButton.setToolTipText("Find a territory by its name (Ctrl+F)");
+        Hotkey.ADD_DEFENDERS.withKeys(
+            "Add the units here as defenders to the battle calculator, opening it if needed"));
     addBattleCalculatorKeyBindings(frame);
     buttons.setBorder(BorderFactory.createEmptyBorder(10, 0, 4, 0));
-    buttons.add(showOdds);
-    buttons.add(findTerritoryButton);
-    buttons.add(addAttackers);
-    buttons.add(addDefenders);
+    buttons.add(showOdds, BorderLayout.NORTH);
+    final JPanel addButtons = new JPanel(new GridLayout(1, 2, 6, 0));
+    addButtons.add(addAttackers);
+    addButtons.add(addDefenders);
+    buttons.add(addButtons, BorderLayout.CENTER);
     // as wide as the panel, never taller than its buttons
     buttons.setMaximumSize(new Dimension(Integer.MAX_VALUE, buttons.getPreferredSize().height));
     territoryInfo.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
@@ -113,19 +114,25 @@ public class TerritoryDetailPanel extends JPanel {
 
   /**
    * Adds the battle calculator key bindings (CTRL-A, CTRL-D, CTRL-B) to the frame {@code jframe}.
-   * When triggered the {@code addAttackers(Territory)}, {@code addDefenders(Territory)} and {@code
-   * show(TripleAFrame, Territory, History)} methods of the battle calculator are triggered with the
-   * TripleAFrame, current territory and history of this TerritoryDetailPanel.
+   * When triggered the {@code addAttackers}, {@code addDefenders} and {@code show} methods of the
+   * battle calculator are triggered with the TripleAFrame, current territory and game data of this
+   * TerritoryDetailPanel.
    *
    * @param jframe the frame to add the key bindings to
    */
   public void addBattleCalculatorKeyBindings(final JFrame jframe) {
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        jframe, KeyCode.B, () -> BattleCalculatorDialog.show(frame, currentTerritory, gameData));
+        jframe,
+        Hotkey.BATTLE_CALCULATOR.getKey(),
+        () -> BattleCalculatorDialog.show(frame, currentTerritory, gameData));
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        jframe, KeyCode.A, () -> BattleCalculatorDialog.addAttackers(currentTerritory));
+        jframe,
+        Hotkey.ADD_ATTACKERS.getKey(),
+        () -> BattleCalculatorDialog.addAttackers(frame, currentTerritory, gameData));
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        jframe, KeyCode.D, () -> BattleCalculatorDialog.addDefenders(currentTerritory));
+        jframe,
+        Hotkey.ADD_DEFENDERS.getKey(),
+        () -> BattleCalculatorDialog.addDefenders(frame, currentTerritory, gameData));
   }
 
   /**
@@ -135,11 +142,17 @@ public class TerritoryDetailPanel extends JPanel {
    */
   public void addBattleCalculatorKeyBindings(final JDialog dialog) {
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        dialog, KeyCode.B, () -> BattleCalculatorDialog.show(frame, currentTerritory, gameData));
+        dialog,
+        Hotkey.BATTLE_CALCULATOR.getKey(),
+        () -> BattleCalculatorDialog.show(frame, currentTerritory, gameData));
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        dialog, KeyCode.A, () -> BattleCalculatorDialog.addAttackers(currentTerritory));
+        dialog,
+        Hotkey.ADD_ATTACKERS.getKey(),
+        () -> BattleCalculatorDialog.addAttackers(frame, currentTerritory, gameData));
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
-        dialog, KeyCode.D, () -> BattleCalculatorDialog.addDefenders(currentTerritory));
+        dialog,
+        Hotkey.ADD_DEFENDERS.getKey(),
+        () -> BattleCalculatorDialog.addDefenders(frame, currentTerritory, gameData));
   }
 
   private void setElementsVisible(final boolean visible) {

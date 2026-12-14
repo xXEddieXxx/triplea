@@ -47,6 +47,16 @@ public class MapCreator {
     addButtonToSidePanel(sidePanel, "Step 4: Validate Map", mainPanel, ValidateMapPanel.build());
     addButtonToSidePanel(
         sidePanel, "Other: Optional Things", mainPanel, getOptionalUtilitiesPanel());
+    // all steps on one screen, in a program of its own
+    final JButton eddiesMapEditor =
+        new JButtonBuilder(EddiesMapEditor.TITLE + "...")
+            .toolTip(EddiesMapEditor.DESCRIPTION)
+            .actionListener(() -> EddiesMapEditor.open(sidePanel))
+            .build();
+    eddiesMapEditor.setMaximumSize(
+        new Dimension(Integer.MAX_VALUE, eddiesMapEditor.getPreferredSize().height));
+    sidePanel.add(eddiesMapEditor);
+    sidePanel.add(Box.createVerticalGlue());
 
     final JFrame frame =
         new JFrameBuilder()

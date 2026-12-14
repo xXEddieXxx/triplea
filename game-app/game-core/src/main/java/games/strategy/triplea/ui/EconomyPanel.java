@@ -16,19 +16,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import javax.swing.JLabel;
+import javax.annotation.Nullable;
+import javax.swing.Icon;
+import javax.swing.ImageIcon;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.TableColumn;
 import org.triplea.java.collections.IntegerMap;
 
 class EconomyPanel extends JPanel implements GameDataChangeListener {
   private static final long serialVersionUID = -7713792841831042952L;
+  private static final String PLAYER_COLUMN_TOOL_TIP =
+      "Each nation, then in bold the totals of each alliance";
   private final List<ResourceStat> resourceStats = new ArrayList<>();
+  private final Map<GamePlayer, Icon> flags = new HashMap<>();
   private ResourceTableModel resourceModel;
   private GameData gameData;
   private final UiContext uiContext;
@@ -43,19 +46,43 @@ class EconomyPanel extends JPanel implements GameDataChangeListener {
   protected void initLayout() {
     setLayout(new GridLayout(1, 1));
     resourceModel = new ResourceTableModel();
-    final JTable table = new JTable(resourceModel);
-    table.getTableHeader().setReorderingAllowed(false);
-    final TableColumn column = table.getColumnModel().getColumn(0);
-    column.setPreferredWidth(175);
+    final SidePanelTable table =
+        new SidePanelTable(
+            resourceModel,
+            SwingConstants.RIGHT,
+            column ->
+                column == 0
+                    ? PLAYER_COLUMN_TOOL_TIP
+                    : toolTip(resourceStats.get(column - 1).resource),
+            row -> row >= gameData.getPlayerList().size());
+    table
+        .getColumnModel()
+        .getColumn(0)
+        .setCellRenderer(SidePanelTable.newFlagRenderer(this::flagOfRow));
     for (int i = 1; i < resourceModel.getColumnCount(); i++) {
-      table.getColumnModel().getColumn(i).setHeaderRenderer(new DefaultTableCellRenderer());
-      final JLabel label = (JLabel) table.getColumnModel().getColumn(i).getHeaderRenderer();
       final Resource resource = resourceStats.get(i - 1).resource;
-      label.setIcon(uiContext.getResourceImageFactory().getIcon(resource.getName()));
-      label.setToolTipText(resource.getName());
+      table.setHeaderIcon(i, uiContext.getResourceImageFactory().getIcon(resource.getName()));
     }
-    final JScrollPane scroll = new JScrollPane(table);
-    add(scroll);
+    add(new JScrollPane(table));
+  }
+
+  private @Nullable Icon flagOfRow(final int row) {
+    final List<GamePlayer> players = gameData.getPlayerList().getPlayers();
+    return row < players.size()
+        ? flags.computeIfAbsent(
+            players.get(row),
+            player -> new ImageIcon(uiContext.getFlagImageFactory().getSmallFlag(player)))
+        : null;
+  }
+
+  /** What a resource's column shows, for its title's tool tip. */
+  static String toolTip(final Resource resource) {
+    return resource.getName() + ": the amount now and, in brackets, the income of the next turn";
+  }
+
+  /** The amount of a resource and the income of the next turn, eg "12 (+5)". */
+  static String amountAndIncome(final double amount, final int income) {
+    return IStat.DECIMAL_FORMAT.format(amount) + " (" + (income >= 0 ? "+" : "") + income + ")";
   }
 
   class ResourceTableModel extends AbstractTableModel {
@@ -82,7 +109,7 @@ class EconomyPanel extends JPanel implements GameDataChangeListener {
 
     @Override
     public String getColumnName(final int col) {
-      return "";
+      return col == 0 ? "Player" : resourceStats.get(col - 1).getName();
     }
 
     @Override
@@ -120,12 +147,12 @@ class EconomyPanel extends JPanel implements GameDataChangeListener {
           for (final ResourceStat resourceStat : resourceStats) {
             final double amount = resourceStat.getValue(player, gameData, uiContext.getMapData());
             final int income = resourceIncomes.getInt(resourceStat.resource);
-            collectedData[row][column++] = getResourceAmountAndIncome(amount, income);
+            collectedData[row][column++] = amountAndIncome(amount, income);
           }
           row++;
         }
         for (final String alliance : alliances) {
-          collectedData[row][0] = "<html><b>" + alliance;
+          collectedData[row][0] = alliance;
           int column = 1;
           for (final ResourceStat resourceStat : resourceStats) {
             final double amount = resourceStat.getValue(alliance, gameData, uiContext.getMapData());
@@ -133,7 +160,7 @@ class EconomyPanel extends JPanel implements GameDataChangeListener {
                 gameData.getAllianceTracker().getPlayersInAlliance(alliance).stream()
                     .mapToInt(p -> resourceIncomeMap.get(p).getInt(resourceStat.resource))
                     .sum();
-            collectedData[row][column++] = getResourceAmountAndIncome(amount, income);
+            collectedData[row][column++] = amountAndIncome(amount, income);
           }
           row++;
         }
@@ -145,16 +172,6 @@ class EconomyPanel extends JPanel implements GameDataChangeListener {
           .filter(a -> tracker.getPlayersInAlliance(a).size() > 1)
           .sorted()
           .collect(Collectors.toList());
-    }
-
-    private String getResourceAmountAndIncome(final double amount, final int income) {
-      final StringBuilder resourceAmountAndIncome =
-          new StringBuilder("<html><b>" + IStat.DECIMAL_FORMAT.format(amount) + "</b>&nbsp;(");
-      if (income >= 0) {
-        resourceAmountAndIncome.append("+");
-      }
-      resourceAmountAndIncome.append(income).append(")</html>");
-      return resourceAmountAndIncome.toString();
     }
 
     synchronized void markDirty() {

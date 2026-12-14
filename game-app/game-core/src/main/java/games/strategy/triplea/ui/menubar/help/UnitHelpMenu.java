@@ -3,6 +3,7 @@ package games.strategy.triplea.ui.menubar.help;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.framework.ui.background.BackgroundTaskRunner;
 import games.strategy.triplea.ui.UiContext;
+import java.awt.Component;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.JEditorPane;
@@ -14,13 +15,13 @@ import org.triplea.swing.SwingAction;
 class UnitHelpMenu {
   private static final String unitHelpTitle = "Unit Help";
 
-  Action buildMenu(final GameData gameData, final UiContext uiContext) {
+  Action buildMenu(final Component parent, final GameData gameData, final UiContext uiContext) {
     return SwingAction.of(
         unitHelpTitle,
         event -> {
           try {
             BackgroundTaskRunner.runInBackgroundAndReturn(
-                UnitHelpMenu::showDialog,
+                text -> showDialog(parent, text),
                 "Calculating Data",
                 () -> UnitStatsTable.getUnitStatsTable(gameData, uiContext));
           } catch (InterruptedException e) {
@@ -29,7 +30,7 @@ class UnitHelpMenu {
         });
   }
 
-  private static void showDialog(String text) {
+  private static void showDialog(final Component parent, final String text) {
     final JEditorPane editorPane = new JEditorPane();
     editorPane.setContentType("text/html");
     editorPane.setEditable(false);
@@ -39,6 +40,6 @@ class UnitHelpMenu {
     scroll.setBorder(BorderFactory.createEmptyBorder());
     editorPane.setText(text);
     editorPane.setCaretPosition(0);
-    InformationDialog.createDialog(scroll, unitHelpTitle).setVisible(true);
+    InformationDialog.createDialog(parent, scroll, unitHelpTitle).setVisible(true);
   }
 }

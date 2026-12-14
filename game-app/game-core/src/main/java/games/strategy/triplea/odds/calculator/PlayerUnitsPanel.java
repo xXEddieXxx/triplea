@@ -11,6 +11,9 @@ import games.strategy.triplea.ui.UiContext;
 import games.strategy.triplea.util.TuvCostsCalculator;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -23,15 +26,24 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Scrollable;
 import lombok.Getter;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.SwingComponents;
 
-/** Panel showing full list of units for a player in a given battle simulation. */
-public class PlayerUnitsPanel extends JPanel {
+/**
+ * Panel showing full list of units of one battle side in a battle simulation: a column per nation,
+ * the side's main player first and then the allies whose units are in the battle or were added with
+ * {@link #addPlayer(GamePlayer)}.
+ */
+public class PlayerUnitsPanel extends JPanel implements Scrollable {
   private static final long serialVersionUID = -1206338960403314681L;
+  // the list scrolls inside the calculator beyond this height instead of growing the dialog
+  private static final int MAX_VISIBLE_HEIGHT = 320;
   private final GameData data;
   private final UiContext uiContext;
   private final boolean defender;
@@ -39,13 +51,17 @@ public class PlayerUnitsPanel extends JPanel {
   @Getter private List<UnitCategory> unitCategories = null;
   private final List<Runnable> listeners = new ArrayList<>();
   private final List<UnitPanel> unitPanels = new ArrayList<>();
+  // nations added to this side without units yet; dropped when the side's main player changes
+  private final Set<GamePlayer> addedPlayers = new LinkedHashSet<>();
+  @Nullable private GamePlayer panelPlayer;
+  @Nullable private Territory territory;
 
   public PlayerUnitsPanel(final GameData data, final UiContext uiContext, final boolean defender) {
     this.data = data;
     this.uiContext = uiContext;
     this.defender = defender;
     setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-    setBorder(BorderFactory.createEmptyBorder(0, 20, 0, 20));
+    setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
   }
 
   public void clear() {
@@ -65,6 +81,11 @@ public class PlayerUnitsPanel extends JPanel {
       final List<Unit> units,
       final boolean isLandBattle,
       @Nullable final Territory territory) {
+    if (!panelPlayer.equals(this.panelPlayer)) {
+      addedPlayers.clear();
+    }
+    this.panelPlayer = panelPlayer;
+    this.territory = territory;
     this.isLandBattle = isLandBattle;
     unitPanels.clear();
 
@@ -93,12 +114,15 @@ public class PlayerUnitsPanel extends JPanel {
         if (!category.isOwnedBy(previousPlayer)) {
           panel = new JPanel();
           panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-          panel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
+          panel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 12));
+          panel.setAlignmentY(Component.TOP_ALIGNMENT);
+          panel.add(newNationHeading(category.getOwner()));
           add(panel);
           previousPlayer = category.getOwner();
         }
         if (panel != null) {
           final var unitPanel = new UnitPanel(uiContext, category, costs);
+          unitPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
           unitPanel.addChangeListener(this::notifyListeners);
           panel.add(unitPanel);
           unitPanels.add(unitPanel);
@@ -107,6 +131,39 @@ public class PlayerUnitsPanel extends JPanel {
     }
 
     SwingComponents.redraw(this);
+  }
+
+  private JLabel newNationHeading(final GamePlayer owner) {
+    final JLabel heading = new JLabel(owner.getName());
+    heading.setIcon(new ImageIcon(uiContext.getFlagImageFactory().getSmallFlag(owner)));
+    heading.setIconTextGap(6);
+    heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
+    heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+    return heading;
+  }
+
+  /**
+   * Adds a column for the units of {@code player} to this side, keeping the units entered so far.
+   * Does nothing before {@link #init} or when the nation is shown already.
+   */
+  void addPlayer(final GamePlayer player) {
+    if (panelPlayer == null || getPlayers().contains(player)) {
+      return;
+    }
+    addedPlayers.add(player);
+    init(panelPlayer, getUnits(), isLandBattle, territory);
+  }
+
+  /** The nations this side shows a column for, the main player first. */
+  Set<GamePlayer> getPlayers() {
+    final Set<GamePlayer> players = new LinkedHashSet<>();
+    if (panelPlayer != null) {
+      players.add(panelPlayer);
+    }
+    if (unitCategories != null) {
+      unitCategories.forEach(category -> players.add(category.getOwner()));
+    }
+    return players;
   }
 
   /**
@@ -128,6 +185,7 @@ public class PlayerUnitsPanel extends JPanel {
             .filter(p -> !p.equals(panelPlayer))
             .collect(Collectors.toSet());
     players.add(panelPlayer);
+    players.addAll(addedPlayers);
 
     // Get unit types per player and add the respective unit category
     for (final GamePlayer player : players) {
@@ -199,5 +257,33 @@ public class PlayerUnitsPanel extends JPanel {
 
   private void notifyListeners() {
     listeners.forEach(Runnable::run);
+  }
+
+  @Override
+  public Dimension getPreferredScrollableViewportSize() {
+    final Dimension size = getPreferredSize();
+    return new Dimension(size.width, Math.min(size.height, MAX_VISIBLE_HEIGHT));
+  }
+
+  @Override
+  public int getScrollableUnitIncrement(
+      final Rectangle visibleRect, final int orientation, final int direction) {
+    return 20;
+  }
+
+  @Override
+  public int getScrollableBlockIncrement(
+      final Rectangle visibleRect, final int orientation, final int direction) {
+    return Math.max(20, visibleRect.height - 20);
+  }
+
+  @Override
+  public boolean getScrollableTracksViewportWidth() {
+    return false;
+  }
+
+  @Override
+  public boolean getScrollableTracksViewportHeight() {
+    return false;
   }
 }

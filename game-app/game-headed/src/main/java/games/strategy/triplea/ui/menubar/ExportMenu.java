@@ -1,18 +1,19 @@
 package games.strategy.triplea.ui.menubar;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.export.GameDataExporter;
 import games.strategy.engine.framework.ExportFolder;
 import games.strategy.engine.framework.GameDataUtils;
 import games.strategy.engine.history.History;
 import games.strategy.engine.history.HistoryNode;
-import games.strategy.triplea.EngineImageLoader;
 import games.strategy.triplea.printgenerator.SetupFrame;
 import games.strategy.triplea.printgenerator.StatsInfo;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.export.ScreenshotExporter;
 import games.strategy.triplea.ui.history.HistoryPanel;
 import games.strategy.triplea.ui.menubar.help.UnitStatsTable;
+import java.awt.Window;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +25,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nonnull;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JMenu;
 import javax.swing.JOptionPane;
+import javax.swing.WindowConstants;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -34,10 +39,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.triplea.map.data.elements.Game;
 import org.triplea.map.xml.writer.GameXmlWriter;
 import org.triplea.swing.FileChooser;
-import org.triplea.swing.JFrameBuilder;
+import org.triplea.swing.JDialogBuilder;
 import org.triplea.swing.JMenuBuilder;
 import org.triplea.swing.JMenuItemBuilder;
-import org.triplea.swing.jpanel.JPanelBuilder;
 import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.util.FileNameUtils;
 
@@ -180,22 +184,19 @@ final class ExportMenu {
   }
 
   private static void exportSetupCharts(final TripleAFrame frame) {
-    JFrameBuilder.builder()
-        .title("Export Setup Charts")
-        .locateRelativeTo(frame)
-        .iconImage(EngineImageLoader.loadFrameIcon())
-        .pack()
-        .disposeOnClose()
-        .alwaysOnTop()
-        .add(
-            exportSetupChartsFrame ->
-                new JPanelBuilder()
-                    .add(
-                        new SetupFrame(
-                            frame, getGameDataCloneWithHistory(frame.getGame().getData())))
-                    .build())
-        .visible(true)
-        .build();
+    final SetupFrame charts =
+        new SetupFrame(frame, getGameDataCloneWithHistory(frame.getGame().getData()));
+    charts.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+    newSetupChartsDialog(frame, charts).setVisible(true);
+  }
+
+  /** A window of the game's, in its middle, closed with it. */
+  @VisibleForTesting
+  static JDialog newSetupChartsDialog(final Window game, final JComponent charts) {
+    final JDialog dialog =
+        new JDialogBuilder().parent(game).title("Export Setup Charts").add(charts).build();
+    dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+    return dialog;
   }
 
   @AllArgsConstructor(access = AccessLevel.PRIVATE)

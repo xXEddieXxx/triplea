@@ -619,10 +619,16 @@ public class GameData implements Serializable, GameState {
     return getGameXmlPath(mapLocation).map(GameNotes::loadGameNotes).orElse("");
   }
 
+  /**
+   * Returns the game's XML file, found by the game's name in the map's 'map.yml', in a map of one
+   * game also when the map renamed it after this game was saved. Used for the game notes and the
+   * XML export, which takes the attachments from this file: the installed file is the map's current
+   * version of the game in any case, renamed or not, so a renamed one-game map's XML is as much
+   * this game's as an updated one under the old name.
+   */
   public Optional<Path> getGameXmlPath(final Path mapLocation) {
-    // Given a game name, the map.yml file can tell us the path to the game xml file.
     return findMapDescriptionYaml(mapLocation)
-        .flatMap(yaml -> yaml.getGameXmlPathByGameName(getGameName()));
+        .flatMap(yaml -> yaml.getGameXmlPathForSavedGame(getGameName()));
   }
 
   private Optional<MapDescriptionYaml> findMapDescriptionYaml(final Path mapLocation) {

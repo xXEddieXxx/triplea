@@ -46,10 +46,11 @@ public class JDialogBuilder {
     if (escapeKeyCloses) {
       SwingKeyBinding.addKeyBinding(dialog, KeyCode.ESCAPE, dialog::dispose);
     }
-    dialog.setLocationRelativeTo(parent);
     dialog.setAlwaysOnTop(alwaysOnTop);
     dialog.pack();
     Optional.ofNullable(size).ifPresent(dialog::setSize);
+    // after the size is known, else its corner, not its middle, lands on the parent's middle
+    dialog.setLocationRelativeTo(parent);
     return dialog;
   }
 

@@ -7,6 +7,7 @@ import static games.strategy.engine.framework.CliProperties.LOBBY_URI;
 import games.strategy.engine.framework.startup.LobbyWatcherThread;
 import games.strategy.engine.framework.startup.login.ClientLoginValidator;
 import games.strategy.engine.framework.startup.mc.ServerModel;
+import games.strategy.engine.framework.startup.mc.ServerModel.Hosting;
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameSelectorModel;
 import java.util.Optional;
 import lombok.AccessLevel;
@@ -22,7 +23,9 @@ public class HeadlessServerSetupModel {
   public HeadlessServerSetup createHeadlessServerSetup() {
     final ServerModel serverModel =
         new ServerModel(gameSelectorModel, new HeadlessLaunchAction(headlessGameServer));
-    checkState(serverModel.initialize(), "failed to initialize bot, did it connect to lobby?");
+    checkState(
+        serverModel.initialize() == Hosting.HOSTED,
+        "failed to initialize bot, did it connect to lobby?");
     return onServerMessengerCreated(serverModel);
   }
 

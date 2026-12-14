@@ -11,6 +11,7 @@ import games.strategy.engine.framework.startup.ui.panels.main.HeadedServerSetupM
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameFileSelector;
 import games.strategy.engine.framework.ui.BackBar;
 import games.strategy.engine.framework.ui.MainFrame;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
 import games.strategy.triplea.EngineImageLoader;
 import games.strategy.triplea.UrlConstants;
 import games.strategy.triplea.settings.ClientSetting;
@@ -25,12 +26,14 @@ import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Image;
+import java.awt.Rectangle;
 import java.awt.Window;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.image.BufferedImage;
 import java.io.Serial;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +52,6 @@ import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.LayoutFocusTraversalPolicy;
@@ -58,19 +60,21 @@ import javax.swing.SwingUtilities;
 import org.triplea.awt.OpenFileUtility;
 import org.triplea.config.product.ProductVersionReader;
 import org.triplea.swing.JButtonBuilder;
+import org.triplea.swing.SwingComponents;
+import org.triplea.swing.WrappingText;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 import org.triplea.swing.jpanel.GridBagConstraintsFill;
 
 /**
  * The main menu, laid out as strategy games greet their players: on the left the classic TripleA
- * logo and name over a list of large text entries without boxes, Multiplayer in the accent color, a
- * tip and the version at the menu's foot; the rest of the window is the stage of the map of the
- * day, the panels of the forum and the updates lying on its lower part ({@code MainScreen}). It
- * never scrolls: what does not fit into the window is hidden ({@link MainMenuFit}), the entries
- * always stay. Multiplayer, Load game and How to play open in place of the menu, below a {@link
- * BackBar} back to the main menu (also Escape). While this panel is shown, the main screen hides
- * its game selection and its footer.
+ * logo and name over a list of large text entries without boxes, Multiplayer in the accent color,
+ * the version small in the window's bottom left corner; the rest of the window is the stage of the
+ * map of the day, the panels of the forum, the updates and a tip lying on its lower part ({@code
+ * MainScreen}). It never scrolls: what does not fit into the window is hidden ({@link
+ * MainMenuFit}), the entries always stay. Multiplayer, Load game and How to play open in place of
+ * the menu, below a {@link BackBar} back to the main menu (also Escape). While this panel is shown,
+ * the main screen hides its game selection and its footer.
  */
 public class MetaSetupPanel extends SetupPanel {
 
@@ -78,9 +82,6 @@ public class MetaSetupPanel extends SetupPanel {
 
   /** Room left of the pages, as games keep their menus off the window edge. */
   private static final int LEFT_MARGIN = 96;
-
-  // wide enough for the lines below the ways to play with others, also in German
-  private static final int SUB_MENU_WIDTH = 760;
 
   /** The menu column takes about a quarter of the window, at least and at most this. */
   private static final double MENU_SHARE = 0.24;
@@ -95,6 +96,12 @@ public class MetaSetupPanel extends SetupPanel {
 
   /** One area of the news band, the forum or the updates, needs this width. */
   @VisibleForTesting static final int AREA_LEAST_WIDTH = 380;
+
+  /** The tip's area, the narrowest of the news band, needs this width. */
+  private static final int TIP_LEAST_WIDTH = 280;
+
+  /** The version's distance from the window's left and bottom edges. */
+  @VisibleForTesting static final int CORNER = MenuSpacing.S;
 
   /**
    * The height of the logo beside the name; small enough that logo and entries fit together into a
@@ -112,6 +119,10 @@ public class MetaSetupPanel extends SetupPanel {
 
   @VisibleForTesting static final String MAIN = "main";
   @VisibleForTesting static final String MULTIPLAYER = "multiplayer";
+
+  /** Where hosting and joining a network game start among the ways to play with others. */
+  private static final int NETWORK_GAMES_FROM = 4;
+
   @VisibleForTesting static final String LOAD_GAME = "load";
   @VisibleForTesting static final String HELP = "help";
   @VisibleForTesting static final String FORUM_GAMES = "forum";
@@ -146,15 +157,14 @@ public class MetaSetupPanel extends SetupPanel {
             bundle.getText(MENU_PREFIX + "Multiplayer.Desc"));
     multiplayer.addActionListener(e -> showMenu(MULTIPLAYER));
     tutorials = new TutorialsPanel(bundle, newHelpLinks(bundle));
-    forumGames = new ForumGamesPanel(model, ForumGamesPanel.FORUMS, ForumBrowserLogin::signIn);
+    forumGames = new ForumGamesPanel(model, NodeBbForum.ALL, ForumBrowserLogin::signIn);
 
     menus.add(newMainScreen(bundle, sources), MAIN);
     menus.add(
-        newPage(bundle, MENU_PREFIX + "Multiplayer", newMultiplayerMenu(bundle), SUB_MENU_WIDTH),
-        MULTIPLAYER);
-    menus.add(newPage(bundle, MENU_PREFIX + "LoadGame", savedGames, 0), LOAD_GAME);
-    menus.add(newPage(bundle, KEY_PREFIX + "UserGuideHelp.Lbl", tutorials, 0), HELP);
-    menus.add(newPage(bundle, KEY_PREFIX + "PlayByForum.Lbl", forumGames, 0), FORUM_GAMES);
+        newPage(bundle, MENU_PREFIX + "Multiplayer", newMultiplayerMenu(bundle)), MULTIPLAYER);
+    menus.add(newPage(bundle, MENU_PREFIX + "LoadGame", savedGames), LOAD_GAME);
+    menus.add(newPage(bundle, KEY_PREFIX + "UserGuideHelp.Lbl", tutorials), HELP);
+    menus.add(newPage(bundle, KEY_PREFIX + "PlayByForum.Lbl", forumGames), FORUM_GAMES);
 
     setLayout(new BorderLayout());
     add(menus, BorderLayout.CENTER);
@@ -193,25 +203,41 @@ public class MetaSetupPanel extends SetupPanel {
   }
 
   /**
-   * The menu on the left with a tip and the version at its foot; the map of the day as the stage,
-   * the forum and the updates lying on its lower part. What does not fit into the window is hidden,
-   * see {@link MainMenuFit}.
+   * The menu on the left, the version in the window's bottom left corner; the map of the day as the
+   * stage, the forum, the updates and a tip lying on its lower part. What does not fit into the
+   * window is hidden, see {@link MainMenuFit}.
    */
   private JComponent newMainScreen(final I18nResourceBundle bundle, final MainMenuSources sources) {
     final MenuFooter footer =
         new MenuFooter(
             bundle,
-            tipText(bundle),
             bundle.getText(MENU_PREFIX + "Version", ProductVersionReader.getCurrentVersion()),
             sources.latestVersion());
     return new MainScreen(
         new Brand(bundle),
         new MapOfTheDayPanel(
-            bundle, sources.installedMaps(), sources.mapsToDownload(), this::playLocally),
+            bundle,
+            sources.installedMaps(),
+            sources.mapsToDownload(),
+            sources.lastGame(),
+            this::playLocally),
         new CommunityPanel(bundle, sources),
         new UpdatesPanel(bundle, sources),
+        newTipArea(bundle),
         newMenuEntries(bundle),
         footer);
+  }
+
+  /**
+   * The tip's area of the news band; a different tip now and then, so returning players learn
+   * something too.
+   */
+  private static NewsArea newTipArea(final I18nResourceBundle bundle) {
+    final WrappingText tip = new WrappingText(tip(bundle, Instant.now().getEpochSecond()));
+    // in line with the heading's title, as the areas' messages
+    tip.setBorder(BorderFactory.createEmptyBorder(0, MenuSpacing.S, 0, MenuSpacing.S));
+    return new NewsArea(
+        SectionHeading.newHeading(bundle.getText(MENU_PREFIX + "Tip"), LineIcon.Kind.TIP), tip);
   }
 
   /**
@@ -254,8 +280,7 @@ public class MetaSetupPanel extends SetupPanel {
     maps.addActionListener(e -> DownloadMapsWindow.showDownloadMapsWindow());
     final MenuEntry settings =
         MenuEntry.newSecondary(bundle.getText(KEY_PREFIX + "EnginePreferences.Lbl"));
-    settings.addActionListener(
-        e -> ClientSetting.showSettingsWindow(JOptionPane.getFrameForComponent(this)));
+    settings.addActionListener(e -> ClientSetting.showSettingsWindow());
     final MenuEntry help = MenuEntry.newSecondary(bundle.getText(KEY_PREFIX + "UserGuideHelp.Lbl"));
     help.addActionListener(e -> showMenu(HELP));
     return new MenuEntries(
@@ -372,14 +397,6 @@ public class MetaSetupPanel extends SetupPanel {
         .build();
   }
 
-  /**
-   * "Tip: ..." for the menu's foot; a different tip now and then, so returning players learn
-   * something too.
-   */
-  private static String tipText(final I18nResourceBundle bundle) {
-    return bundle.getText(MENU_PREFIX + "Tip") + ": " + tip(bundle, Instant.now().getEpochSecond());
-  }
-
   /** One of the {@link #TIPS} tips, chosen by any number, eg the seconds of the clock. */
   @VisibleForTesting
   static String tip(final I18nResourceBundle bundle, final long chooser) {
@@ -388,39 +405,48 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * The ways to play with others as entries like those of the main menu, each with a line on what
-   * it is good for, in two groups: online (the lobby, cross-platform play, hosting and joining a
-   * game) and by message (by forum and by email).
+   * it is good for, in one plain column: the lobby, cross-platform play, by forum and by email,
+   * then, a little apart, hosting and joining a network game. A window too small for them scrolls
+   * instead of cutting them off.
    */
   private JComponent newMultiplayerMenu(final I18nResourceBundle bundle) {
     final List<MenuEntry> entries =
         newMultiplayerEntries(bundle, model, () -> showMenu(FORUM_GAMES));
-    final List<JComponent> rows = new ArrayList<>(entries);
-    // the headings before the lobby and before the forum
-    rows.add(0, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.Online"), 0));
-    rows.add(5, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.ByMessage"), 24));
     final JPanel column = new JPanel(new GridBagLayout());
-    IntStream.range(0, rows.size())
-        .forEach(row -> column.add(rows.get(row), newRowConstraints(row, row == 0 ? 0 : 4, 0)));
-    column.add(
-        new JPanel(),
-        new GridBagConstraintsBuilder(0, rows.size())
-            .weightY(1)
-            .fill(GridBagConstraintsFill.BOTH)
-            .build());
-    return column;
-  }
-
-  /** The heading of a group of entries, in line with their titles, with the room above it. */
-  private static JComponent newGroupHeading(final String text, final int spaceAbove) {
-    final JLabel heading = LookAndFeel.newSectionLabel(text);
-    heading.setBorder(BorderFactory.createEmptyBorder(spaceAbove, MenuEntry.INDENT, 0, 0));
-    return heading;
+    column.setOpaque(false);
+    IntStream.range(0, entries.size())
+        .forEach(
+            row ->
+                column.add(
+                    entries.get(row),
+                    // your own network game, for friends, after the ways that need no address
+                    newRowConstraints(row, row == NETWORK_GAMES_FROM ? MenuSpacing.L : 0, 0)));
+    // the entries keep the width of their texts at the left, the room below and right stays empty
+    final JPanel view = new JPanel(new BorderLayout());
+    view.setOpaque(false);
+    view.add(column, BorderLayout.WEST);
+    final JScrollPane scroll = new JScrollPane(view);
+    scroll.setBorder(BorderFactory.createEmptyBorder());
+    scroll.setOpaque(false);
+    scroll.getViewport().setOpaque(false);
+    SwingComponents.setScrollSpeed(scroll);
+    // the keyboard brings an entry it reaches into view in a short window
+    entries.forEach(
+        entry ->
+            entry.addFocusListener(
+                new FocusAdapter() {
+                  @Override
+                  public void focusGained(final FocusEvent e) {
+                    entry.scrollRectToVisible(new Rectangle(entry.getSize()));
+                  }
+                }));
+    return scroll;
   }
 
   /**
    * The ways to play with others: the lobby, highlighted, cross-platform play with the players of
-   * TripleA Mobile, hosting and joining a game, by forum and by email; play by forum opens the
-   * player's forum games ({@link ForumGamesPanel}).
+   * TripleA Mobile, by forum and by email, then hosting and joining a network game (from {@link
+   * #NETWORK_GAMES_FROM}); play by forum opens the player's forum games ({@link ForumGamesPanel}).
    */
   @VisibleForTesting
   static List<MenuEntry> newMultiplayerEntries(
@@ -442,7 +468,7 @@ public class MetaSetupPanel extends SetupPanel {
     forum.addActionListener(e -> showForumGames.run());
     final MenuEntry email = newWayToPlay(bundle, "PlayByEmail");
     email.addActionListener(e -> model.showPbem());
-    return List.of(lobby, crossplay, host, join, forum, email);
+    return List.of(lobby, crossplay, forum, email, host, join);
   }
 
   /** Creates an entry from the i18n texts "startup.SetupPanelModel.btn.{key}.Lbl" and ".Desc". */
@@ -453,14 +479,10 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * A page in place of the main menu: the bar with the link back to the main menu and the title,
-   * below it the content at the left edge of the menu, which fills the rest of the window, or keeps
-   * the given width (0: the full width).
+   * below it the content at the left edge of the menu, which fills the rest of the window.
    */
   private JComponent newPage(
-      final I18nResourceBundle bundle,
-      final String titleKey,
-      final JComponent content,
-      final int width) {
+      final I18nResourceBundle bundle, final String titleKey, final JComponent content) {
     final JPanel page = new JPanel(new GridBagLayout());
     page.add(
         new BackBar(getMainMenuTitle(), bundle.getText(titleKey), () -> showMenu(MAIN)),
@@ -469,19 +491,16 @@ public class MetaSetupPanel extends SetupPanel {
             .fill(GridBagConstraintsFill.HORIZONTAL)
             .insets(0, 0, 28, 0)
             .build());
-    final GridBagConstraintsBuilder contentConstraints =
+    page.add(
+        content,
         new GridBagConstraintsBuilder(0, 1)
             .weightX(1)
             .weightY(1)
             .anchor(GridBagConstraintsAnchor.NORTHWEST)
+            .fill(GridBagConstraintsFill.BOTH)
             // entries have a bar left of their titles: the titles line up with the page title
-            .insets(0, LEFT_MARGIN - 20, 32, LEFT_MARGIN);
-    if (width == 0) {
-      page.add(content, contentConstraints.fill(GridBagConstraintsFill.BOTH).build());
-    } else {
-      content.setPreferredSize(new Dimension(width, content.getPreferredSize().height));
-      page.add(content, contentConstraints.fill(GridBagConstraintsFill.VERTICAL).build());
-    }
+            .insets(0, LEFT_MARGIN - 20, 32, LEFT_MARGIN)
+            .build());
     return page;
   }
 
@@ -606,17 +625,17 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * The main menu without scroll bars. The menu column on the left, about a quarter of the window:
-   * logo and name at the top, a tip and the version at the bottom, the entries between them a
-   * little above the middle, their gaps growing with the window's height. The rest is the stage:
-   * the map of the day to the window's edges, and lying on its lower part the forum and the
-   * updates, each a panel of its own. One gutter, growing with the window's width ({@link
-   * MenuSpacing#gutter}), is the inset of menu, stage and panels. Before each layout it hides the
-   * parts that do not fit ({@link MainMenuFit}).
+   * logo and name at the top, the entries below them a little above the middle of the room left,
+   * their gaps growing with the window's height; the version small in the window's bottom left
+   * corner, apart from the column. The rest is the stage: the map of the day to the window's edges,
+   * and lying on its lower part the forum, the updates and a tip, each a panel of its own. One
+   * gutter, growing with the window's width ({@link MenuSpacing#gutter}), is the inset of menu,
+   * stage and panels. Before each layout it hides the parts that do not fit ({@link MainMenuFit}).
    */
   private static final class MainScreen extends JPanel {
     @Serial private static final long serialVersionUID = 1637260914312478856L;
 
-    /** The least room between logo, entries and the footer. */
+    /** The least room between logo and entries and below the entries. */
     private static final int LEAST_GAP = MenuSpacing.M;
 
     /** From this size on the menu's type is {@link #LARGE_TYPE_SCALE} times larger. */
@@ -628,6 +647,7 @@ public class MetaSetupPanel extends SetupPanel {
     private final MapOfTheDayPanel mapOfTheDay;
     private final NewsArea forum;
     private final NewsArea updates;
+    private final NewsArea tip;
     private final transient Map<Part, JComponent> parts;
     private final transient MenuEntries entries;
     private final MenuFooter footer;
@@ -639,6 +659,7 @@ public class MetaSetupPanel extends SetupPanel {
         final MapOfTheDayPanel mapOfTheDay,
         final NewsArea forum,
         final NewsArea updates,
+        final NewsArea tip,
         final MenuEntries entries,
         final MenuFooter footer) {
       super(null);
@@ -646,13 +667,15 @@ public class MetaSetupPanel extends SetupPanel {
       this.mapOfTheDay = mapOfTheDay;
       this.forum = forum;
       this.updates = updates;
+      this.tip = tip;
       parts =
           new EnumMap<>(
               Map.of(
                   Part.BRAND, brand,
                   Part.MAP_OF_THE_DAY, mapOfTheDay,
                   Part.COMMUNITY, forum,
-                  Part.UPDATES, updates));
+                  Part.UPDATES, updates,
+                  Part.TIP, tip));
       this.entries = entries;
       this.footer = footer;
       add(brand);
@@ -661,6 +684,7 @@ public class MetaSetupPanel extends SetupPanel {
       // the panels lie on the stage: added before it, they are painted after it, on top
       add(forum);
       add(updates);
+      add(tip);
       add(mapOfTheDay);
     }
 
@@ -722,14 +746,11 @@ public class MetaSetupPanel extends SetupPanel {
     }
 
     /**
-     * The entries with their gaps as laid out and the footer, the least gaps around them, and the
-     * gutters above and below.
+     * The entries with their gaps as laid out, the least gaps around them, and the gutters above
+     * and below.
      */
     private int menuHeightAlways() {
-      return 2 * gutter
-          + 2 * LEAST_GAP
-          + entriesHeight(betweenWays(), beforeFurther())
-          + footer.getPreferredSize().height;
+      return 2 * gutter + 2 * LEAST_GAP + entriesHeight(betweenWays(), beforeFurther());
     }
 
     /**
@@ -765,8 +786,8 @@ public class MetaSetupPanel extends SetupPanel {
     }
 
     /**
-     * The least sizes; forum and updates with the room around them on the stage: the gutter below
-     * and beside them, and the gutter between them and the map's info above.
+     * The least sizes; forum, updates and tip with the room around them on the stage: the gutter
+     * below and beside them, and the gutter between them and the map's info above.
      */
     private Map<Part, Dimension> newLeastSizes() {
       return Map.of(
@@ -781,25 +802,27 @@ public class MetaSetupPanel extends SetupPanel {
                   AREA_LEAST_WIDTH + 2 * gutter, forum.getPreferredSize().height + 2 * gutter),
           Part.UPDATES,
               new Dimension(
-                  AREA_LEAST_WIDTH + gutter / 2, updates.getPreferredSize().height + 2 * gutter));
+                  AREA_LEAST_WIDTH + gutter / 2, updates.getPreferredSize().height + 2 * gutter),
+          Part.TIP,
+              new Dimension(
+                  TIP_LEAST_WIDTH + gutter / 2, tip.getPreferredSize().height + 2 * gutter));
     }
 
     /**
-     * Logo and name at the top, the tip and the version at the bottom, the ways to play and the
-     * further entries between them, a little above the middle, Quit below them when shown.
+     * Logo and name at the top, the ways to play and the further entries below them, a little above
+     * the middle of the room left, Quit below them when shown; the version in the window's bottom
+     * left corner, outside the column's flow.
      */
     private void layOutMenu(final int menuWidth) {
       final int brandHeight = brand.isVisible() ? brand.getPreferredSize().height : 0;
       brand.setBounds(gutter, gutter, menuWidth - gutter, brandHeight);
       final int entryX = gutter - MenuEntry.INDENT;
       final int entryWidth = menuWidth - entryX - gutter / 2;
-      final int footerHeight = footer.getPreferredSize().height;
-      final int bottomFooterY = getHeight() - gutter - footerHeight;
 
       final int betweenWays = betweenWays();
       final int beforeFurther = beforeFurther();
       final int top = gutter + brandHeight;
-      final int free = bottomFooterY - top - entriesHeight(betweenWays, beforeFurther);
+      final int free = getHeight() - gutter - top - entriesHeight(betweenWays, beforeFurther);
       // the group sits on glue weighted 1 : 1.35 above and below, its optical middle
       int y = top + Math.max(LEAST_GAP, (int) (free / 2.35));
       for (final MenuEntry way : entries.waysToPlay()) {
@@ -809,13 +832,15 @@ public class MetaSetupPanel extends SetupPanel {
       for (final MenuEntry entry : entries.further()) {
         y = place(entry, entryX, y, entryWidth);
       }
-      y = entries.quit().isVisible() ? place(entries.quit(), entryX, y, entryWidth) : y;
-      // at the bottom, or below the entries in a window too low for both
+      if (entries.quit().isVisible()) {
+        place(entries.quit(), entryX, y, entryWidth);
+      }
+      final Dimension footerSize = footer.getPreferredSize();
       footer.setBounds(
-          gutter,
-          Math.max(bottomFooterY, y + LEAST_GAP),
-          menuWidth - gutter - gutter / 2,
-          footerHeight);
+          CORNER,
+          getHeight() - CORNER - footerSize.height,
+          Math.min(footerSize.width, menuWidth - CORNER),
+          footerSize.height);
     }
 
     /** Places the entry at the height and returns the height below it. */
@@ -826,9 +851,10 @@ public class MetaSetupPanel extends SetupPanel {
     }
 
     /**
-     * Forum and updates side by side on the lower part of the stage, a gutter from its edges and
-     * half a gutter apart, as high as the higher of them; the forum alone when the updates do not
-     * fit. The stage keeps its map's info above them.
+     * Forum, updates and the tip side by side on the lower part of the stage, a gutter from its
+     * edges and half a gutter apart, as high as the highest of them; the tip, a fifth of the band
+     * and at least its least width, goes first, then the updates. The stage keeps its map's info
+     * above them.
      */
     private void layOutNews(final int menuWidth) {
       if (!forum.isVisible()) {
@@ -836,16 +862,22 @@ public class MetaSetupPanel extends SetupPanel {
         return;
       }
       final int bandHeight =
-          Math.max(
-              forum.getPreferredSize().height,
-              updates.isVisible() ? updates.getPreferredSize().height : 0);
+          Stream.of(forum, updates, tip)
+              .filter(Component::isVisible)
+              .mapToInt(area -> area.getPreferredSize().height)
+              .max()
+              .orElse(0);
       final int y = getHeight() - gutter - bandHeight;
       final int left = menuWidth + gutter;
       final int width = getWidth() - menuWidth - 2 * gutter;
-      final int forumWidth = updates.isVisible() ? (width - gutter / 2) / 2 : width;
+      final int tipWidth = tip.isVisible() ? Math.max(TIP_LEAST_WIDTH, (width - gutter) / 5) : 0;
+      // forum and updates share what the tip and its gap leave
+      final int sharedWidth = tip.isVisible() ? width - tipWidth - gutter / 2 : width;
+      final int forumWidth = updates.isVisible() ? (sharedWidth - gutter / 2) / 2 : sharedWidth;
       forum.setBounds(left, y, forumWidth, bandHeight);
-      updates.setBounds(
-          left + forumWidth + gutter / 2, y, width - forumWidth - gutter / 2, bandHeight);
+      final int updatesX = left + forumWidth + gutter / 2;
+      updates.setBounds(updatesX, y, sharedWidth - forumWidth - gutter / 2, bandHeight);
+      tip.setBounds(left + width - tipWidth, y, tipWidth, bandHeight);
       mapOfTheDay.setBandHeight(bandHeight + 2 * gutter);
     }
   }

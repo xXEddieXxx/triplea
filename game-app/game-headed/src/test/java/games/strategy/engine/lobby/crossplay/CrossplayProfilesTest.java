@@ -23,6 +23,7 @@ import java.awt.Container;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -32,6 +33,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
@@ -59,6 +61,8 @@ final class CrossplayProfilesTest {
   private final WireMockServer server = new WireMockServer(0);
   private final AtomicInteger changes = new AtomicInteger();
   private final List<String> reported = new ArrayList<>();
+  private final List<String> picturesAskedFor = new ArrayList<>();
+  private final Map<String, JComponent> pages = new LinkedHashMap<>();
   private CrossplaySession session;
   private CrossplayPlayerIcons icons;
   private CrossplayProfiles profiles;
@@ -75,7 +79,16 @@ final class CrossplayProfilesTest {
     icons.learn("alice", CrossplayIcons.DEFAULT);
     profiles =
         new CrossplayProfiles(
-            new JPanel(), session, icons, changes::incrementAndGet, () -> {}, reported::add);
+            pages::put,
+            session,
+            icons,
+            changes::incrementAndGet,
+            () -> {},
+            reported::add,
+            game -> {
+              picturesAskedFor.add(game.mapName());
+              return "";
+            });
   }
 
   @AfterEach
@@ -109,12 +122,69 @@ final class CrossplayProfilesTest {
                         "Big World  ·  Germans",
                         "First Victory",
                         "6 wins  ·  won with Germans  ·  1 of 6 nations",
-                        "Big World : 1942",
-                        "Won",
-                        "+12"));
+                        "Big World : 1942"));
     assertThat(buttonTexts(view))
         .as("another player's profile cannot be edited")
         .containsExactly("Add friend", "Block", "Report");
+  }
+
+  @DisplayName("Recent games are the board's table: map picture, name, nations, result, rating")
+  @Test
+  void recentGamesAreTableRows() throws Exception {
+    givenProfileOfBob();
+
+    final CrossplayProfileView view = onEventThread(() -> profiles.newProfileView("bob"));
+
+    await().atMost(SOON).until(() -> labelTexts(view).contains("Big World : 1942"));
+    final List<String> texts = labelTexts(view);
+    final List<String> history = texts.subList(texts.indexOf("RECENT GAMES"), texts.size());
+    assertThat(history)
+        .as("below its heading the columns, then the game's name, its result and rating change")
+        .containsSubsequence("GAME", "RESULT", "RATING", "Big World : 1942", "Won", "+12");
+    assertThat(history)
+        .as("under the name the player's nations and the map; the day in the player's language")
+        .anyMatch(text -> text.startsWith("Germans  ·  Big World  ·  "));
+    assertThat(picturesAskedFor)
+        .as("the picture of the game's map, if it is installed")
+        .containsExactly("big_world");
+  }
+
+  @DisplayName("A profile is one column of sections, so a narrow page keeps the statistics whole")
+  @Test
+  void sectionsAreOneColumn() throws Exception {
+    givenProfileOfBob();
+
+    final CrossplayProfileView view = onEventThread(() -> profiles.newProfileView("bob"));
+
+    await().atMost(SOON).until(() -> labelTexts(view).contains("RECENT GAMES"));
+    assertThat(
+            componentsOf(view, JLabel.class)
+                .filter(
+                    label ->
+                        List.of("VERSUS PLAYERS", "ACHIEVEMENTS (1 / 10)", "RECENT GAMES", "MAPS")
+                            .contains(String.valueOf(label.getText())))
+                .map(Component::getParent)
+                .distinct()
+                .count())
+        .as("statistics, badges, games and maps one under the other, not side by side")
+        .isEqualTo(1);
+  }
+
+  @DisplayName("Profiles and the top players open as pages of the screen, not as windows")
+  @Test
+  void profilesArePages() throws Exception {
+    givenProfileOfBob();
+
+    SwingUtilities.invokeAndWait(
+        () -> {
+          profiles.showProfile("bob");
+          profiles.showProfile("alice");
+          profiles.showLeaderboard();
+        });
+
+    assertThat(pages.keySet())
+        .as("each by its title, the player's own as hers")
+        .containsExactly("bob", "My profile", "Top players");
   }
 
   @DisplayName("Another player can be reported and asked to be a friend from the profile")

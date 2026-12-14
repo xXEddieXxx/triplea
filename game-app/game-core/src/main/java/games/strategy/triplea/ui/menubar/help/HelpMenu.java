@@ -2,6 +2,7 @@ package games.strategy.triplea.ui.menubar.help;
 
 import games.strategy.engine.data.GameData;
 import games.strategy.triplea.UrlConstants;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.UiContext;
 import java.awt.Component;
 import javax.swing.JMenu;
@@ -17,14 +18,18 @@ public final class HelpMenu {
   public static JMenu buildMenu(
       final Component parentComponent, final UiContext uiContext, final GameData gameData) {
     final String gameNotes = gameData.loadGameNotes(uiContext.getMapLocation());
-    return new JMenuBuilder("Help", KeyCode.H)
-        .addMenuItem(new JMenuItemBuilder(MoveHelpMenu.buildMenu(), KeyCode.M))
-        .addMenuItem(new JMenuItemBuilder(UnitHelpMenu.buildMenu(gameData, uiContext), KeyCode.U))
+    return new JMenuBuilder("Help", Hotkey.HELP_MENU.getKey())
+        .addMenuItem(new JMenuItemBuilder(MoveHelpMenu.buildMenu(parentComponent), KeyCode.M))
+        .addMenuItem(
+            new JMenuItemBuilder(
+                UnitHelpMenu.buildMenu(parentComponent, gameData, uiContext), KeyCode.U))
         .addMenuItemIf(
             !gameNotes.isBlank(),
             () ->
                 new JMenuItemBuilder(
-                        GameNotesMenu.buildMenu(gameNotes, uiContext.getMapLocation()), KeyCode.N)
+                        GameNotesMenu.buildMenu(
+                            parentComponent, gameNotes, uiContext.getMapLocation()),
+                        KeyCode.N)
                     .build())
         .addSeparator()
         .addMenuItem(

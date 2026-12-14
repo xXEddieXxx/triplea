@@ -8,6 +8,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.TransferHandler.TransferSupport;
@@ -24,12 +25,19 @@ final class SaveGameDropTest {
     final TransferSupport dropped =
         givenDropOf(new File("notes.txt"), new File("Germans round 3.tsvg"), new File("x.png"));
 
-    final boolean taken = drop.importData(dropped);
-    final List<Path> startedDuringDrop = List.copyOf(started);
+    // dropped on the Swing thread, as Swing hands drops over; read in the same task, so the start,
+    // queued after it, cannot have run yet (read from the test thread, it raced the start)
+    final AtomicBoolean taken = new AtomicBoolean();
+    final List<Path> startedDuringDrop = new ArrayList<>();
+    SwingUtilities.invokeAndWait(
+        () -> {
+          taken.set(drop.importData(dropped));
+          startedDuringDrop.addAll(started);
+        });
     // the start comes once the drop returned, on the Swing thread
     SwingUtilities.invokeAndWait(() -> {});
 
-    assertThat(taken).as("the drop is taken").isTrue();
+    assertThat(taken.get()).as("the drop is taken").isTrue();
     assertThat(startedDuringDrop).as("the file manager does not wait for the start").isEmpty();
     assertThat(started)
         .as("only the save game, once")

@@ -6,9 +6,12 @@ import static org.mockito.Mockito.when;
 
 import games.strategy.engine.framework.map.file.system.loader.InstalledMap;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import javax.annotation.Nullable;
+import javax.swing.JButton;
+import javax.swing.JPanel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +22,22 @@ final class GameChooserTest {
       givenGame("Pacific 1940", "pacific", Instant.parse("2026-05-01T00:00:00Z"));
   private final DefaultGameChooserEntry bigWorld = givenGame("Big World", "big_world", null);
   private final List<DefaultGameChooserEntry> games = List.of(pacific, classic, bigWorld);
+
+  @DisplayName("A search without games hides the last game, turns OK off and says why")
+  @Test
+  void noMatchLeavesNothingToChoose() {
+    final JPanel header = new JPanel();
+    final JButton ok = new JButton("OK");
+    final GameNotesView notes = new GameNotesView();
+    final List<DefaultGameChooserEntry> shown = new ArrayList<>();
+
+    GameChooser.showChosen(null, shown::add, header, ok, notes);
+
+    assertThat(header.isVisible()).as("the old map stayed on screen").isFalse();
+    assertThat(ok.isEnabled()).as("OK still took the old map").isFalse();
+    assertThat(notes.getText()).as("the notes say why").contains(GameChooser.NO_MATCH);
+    assertThat(shown).as("no game to show").isEmpty();
+  }
 
   @DisplayName("The search finds games by their name or their map's name, ignoring case")
   @Test

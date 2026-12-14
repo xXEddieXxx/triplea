@@ -1,5 +1,6 @@
 package games.strategy.engine.framework.startup.ui;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import games.strategy.engine.data.AllianceTracker;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
@@ -186,6 +187,9 @@ public abstract class SetupPanel extends JPanel implements SetupModel {
     final JComboBox<String> setAllTypes = new JComboBox<>(playerTypes.getAvailablePlayerLabels());
     setAllTypes.insertItemAt(SET_ALL_DEFAULT_LABEL, 0);
     setAllTypes.setSelectedIndex(-1);
+    setAllTypes.putClientProperty(
+        FlatClientProperties.PLACEHOLDER_TEXT,
+        bundle.getText("startup.SetupPanel.setAllTo.Placeholder"));
     panel.add(
         setAllTypes,
         new GridBagConstraints(

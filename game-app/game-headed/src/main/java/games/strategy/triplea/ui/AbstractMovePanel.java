@@ -6,6 +6,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.player.PlayerBridge;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.remote.IAbstractMoveDelegate;
+import games.strategy.triplea.settings.Hotkey;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.io.Serial;
@@ -25,8 +26,6 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.concurrency.AsyncRunner;
 import org.triplea.swing.JButtonBuilder;
-import org.triplea.swing.SwingComponents;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 
 @Slf4j
@@ -236,7 +235,8 @@ public abstract class AbstractMovePanel extends ActionPanel {
           }
           listening = true;
           if (getRootPane() != null) {
-            SwingKeyBinding.addKeyBinding(getRootPane(), KeyCode.ESCAPE, this::cancelMove);
+            SwingKeyBinding.addKeyBinding(
+                getRootPane(), Hotkey.CANCEL_MOVE.getKey(), this::cancelMove);
           }
         });
   }
@@ -268,7 +268,7 @@ public abstract class AbstractMovePanel extends ActionPanel {
     final JPanel top = new JPanel();
     top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
     this.actionLabel.setText(gamePlayer.getName() + actionLabel);
-    top.add(SwingComponents.leftBox(this.actionLabel));
+    top.add(this.actionLabel);
     top.add(
         setCancelButton()
             ? newButtonRow(cancelMoveButton, undoAllButton, doneButton)

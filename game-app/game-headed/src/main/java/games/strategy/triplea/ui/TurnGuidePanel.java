@@ -1,5 +1,6 @@
 package games.strategy.triplea.ui;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import java.awt.BorderLayout;
@@ -36,6 +37,10 @@ import org.triplea.swing.jpanel.GridBagConstraintsFill;
 class TurnGuidePanel extends JPanel {
   @Serial private static final long serialVersionUID = -2853441587446108064L;
 
+  // true in every round: a hidden player may set the map up or be a side the map plays itself
+  @VisibleForTesting
+  static final String HIDDEN_PLAYER_HINT = "The map's own side is playing. This can take a moment.";
+
   private final UiContext uiContext;
   private final JLabel turnLabel =
       new JLabelBuilder()
@@ -62,6 +67,19 @@ class TurnGuidePanel extends JPanel {
       final JComponent leadingTool,
       final JComponent tools,
       final Consumer<GamePlayer> showCapital) {
+    this(uiContext, leadingTool, new JPanel(), tools, showCapital);
+  }
+
+  /**
+   * @param resources The resources of the player whose turn it is, eg PUs and their income, shown
+   *     right of the player's flag and name.
+   */
+  TurnGuidePanel(
+      final UiContext uiContext,
+      final JComponent leadingTool,
+      final JComponent resources,
+      final JComponent tools,
+      final Consumer<GamePlayer> showCapital) {
     super(new BorderLayout(32, 0));
     this.uiContext = uiContext;
     turnLabel.addMouseListener(
@@ -82,7 +100,13 @@ class TurnGuidePanel extends JPanel {
     // phase in larger text, and what to do in it
     final JPanel turnAndPhase = new JPanel(new BorderLayout(14, 0));
     turnAndPhase.setOpaque(false);
-    turnAndPhase.add(centeredVertically(turnLabel), BorderLayout.WEST);
+    // who plays, with what they have to spend
+    final JPanel player = new JPanel(new BorderLayout(10, 0));
+    player.setOpaque(false);
+    player.add(centeredVertically(turnLabel), BorderLayout.WEST);
+    resources.setOpaque(false);
+    player.add(centeredVertically(resources), BorderLayout.CENTER);
+    turnAndPhase.add(player, BorderLayout.WEST);
     turnAndPhase.add(centeredVertically(phaseLabel), BorderLayout.CENTER);
     final JPanel leading = new JPanel(new BorderLayout(16, 0));
     leading.setOpaque(false);
@@ -122,10 +146,20 @@ class TurnGuidePanel extends JPanel {
       final String stepDisplayName,
       @Nullable final GamePlayer player) {
     final long step = stepsToShow.incrementAndGet();
-    final boolean hasPlayer = player != null && !player.isNull();
+    // a hidden player the computer plays, eg "none" of 11 Rings of Power placing the map's units,
+    // is no one to name; a hidden nation a person plays, here or online, is named as any other
+    final boolean hiddenPlayer = player != null && player.isHidden() && player.isAi();
+    final boolean hasPlayer = player != null && !player.isNull() && !hiddenPlayer;
     final String turnText = hasPlayer ? player.getName() + "  ·  Round " + round : "Round " + round;
     final @Nullable Icon flag = hasPlayer ? loadFlag(player).orElse(null) : null;
-    final String hint = hasPlayer ? newHint(phaseHint, player) : "";
+    final String hint;
+    if (hiddenPlayer) {
+      hint = HIDDEN_PLAYER_HINT;
+    } else if (hasPlayer) {
+      hint = newHint(phaseHint, player);
+    } else {
+      hint = "";
+    }
     SwingUtilities.invokeLater(
         () -> {
           if (step != stepsToShow.get()) {

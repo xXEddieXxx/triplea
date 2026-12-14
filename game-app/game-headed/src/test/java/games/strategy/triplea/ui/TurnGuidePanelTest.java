@@ -88,6 +88,53 @@ final class TurnGuidePanelTest {
     assertThat(texts).as("the hint is hidden").containsExactly("Round 3", "End Round");
   }
 
+  @DisplayName("A hidden player of the map, eg 'none' placing units, is not named as playing")
+  @Test
+  void hiddenPlayerIsNotNamed() throws Exception {
+    final GamePlayer none = givenHiddenPlayer("none", "AI:Hard (AI)");
+
+    final List<String> texts = whenStepIsShown(PURCHASE_HINT, "Place Units", none);
+
+    assertThat(texts)
+        .as("the round and step, and that the map's own side plays, no 'Waiting for none'")
+        .containsExactly("Round 3", "Place Units", TurnGuidePanel.HIDDEN_PLAYER_HINT);
+  }
+
+  @DisplayName("A person playing a hidden nation on this computer is told it is their turn")
+  @Test
+  void localHiddenPlayerGetsTheirTurn() throws Exception {
+    givenTurnOf("Elves");
+    final GamePlayer elves = givenHiddenPlayer("Elves", "Human:Human");
+    when(uiContext.isCurrentPlayerRemote()).thenReturn(false);
+
+    final List<String> texts = whenStepIsShown(PURCHASE_HINT, "Purchase Units", elves);
+
+    assertThat(texts)
+        .as("hidden or not, the own turn names the player and explains the phase")
+        .containsExactly("Elves  ·  Round 3", "Purchase Units", PURCHASE_HINT);
+  }
+
+  @DisplayName("A person playing a hidden nation on another computer is waited for by name")
+  @Test
+  void remoteHiddenPlayerIsWaitedFor() throws Exception {
+    givenTurnOf("Elves");
+    final GamePlayer elves = givenHiddenPlayer("Elves", "Human:Human");
+    when(uiContext.isCurrentPlayerRemote()).thenReturn(true);
+
+    final List<String> texts = whenStepIsShown(PURCHASE_HINT, "Purchase Units", elves);
+
+    assertThat(texts)
+        .last()
+        .as("a person takes the turn, not the map")
+        .isEqualTo("Waiting for Elves to finish their turn.");
+  }
+
+  private GamePlayer givenHiddenPlayer(final String name, final String whoAmI) {
+    final GamePlayer player = new GamePlayer(name, false, false, null, true, data);
+    player.setWhoAmI(whoAmI);
+    return player;
+  }
+
   @DisplayName("Clicking the player's flag shows that player's capital")
   @Test
   void flagShowsTheCapital() throws Exception {

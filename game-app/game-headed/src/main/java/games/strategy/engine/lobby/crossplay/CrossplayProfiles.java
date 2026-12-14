@@ -2,135 +2,96 @@ package games.strategy.engine.lobby.crossplay;
 
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
+import games.strategy.engine.lobby.crossplay.CrossplayClient.RecentGame;
+import games.strategy.engine.lobby.ui.OnlineUi;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Dialog.ModalityType;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.Window;
-import java.awt.event.KeyEvent;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import javax.swing.WindowConstants;
 import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.ScrollableJPanel;
 
 /**
- * The windows of the cross-platform page about players, as the TripleA Mobile app has them: a
+ * The pages of the cross-platform screen about players, as the TripleA Mobile app has them: a
  * player's profile ({@link CrossplayProfileView}, the player's own with the icon picker), the top
  * players ({@link CrossplayLeaderboard}) and the player's own account ({@link CrossplayAccount}).
- * Each is a window of its own beside the page, so the lists stay in view. For the event thread
+ * Each shows in place of the page it was opened from, whose arrow goes back. For the event thread
  * only.
  */
 final class CrossplayProfiles {
-  private static final Dimension WINDOW_SIZE = new Dimension(560, 680);
-
-  private final Component parent;
+  private final BiConsumer<String, JComponent> showPage;
   private final CrossplaySession session;
   private final CrossplayPlayerIcons icons;
   private final Runnable changed;
   private final Runnable accountDeleted;
   private final Consumer<String> report;
-  private final List<JDialog> windows = new ArrayList<>();
+  private final Function<RecentGame, String> mapPicture;
 
   /**
-   * @param parent The windows belong to its window.
+   * @param showPage Shows a page with its title over the page that is shown.
    * @param changed Runs on the event thread after the player changed something others see (icon,
    *     status, friends, blocks): the lists are read again.
    * @param accountDeleted Runs on the event thread after the account was deleted; the page then
    *     shows the sign-in.
    * @param report Opens the report dialog for a username.
+   * @param mapPicture The picture of a profile's game's map if it is installed, else empty.
    */
   CrossplayProfiles(
-      final Component parent,
+      final BiConsumer<String, JComponent> showPage,
       final CrossplaySession session,
       final CrossplayPlayerIcons icons,
       final Runnable changed,
       final Runnable accountDeleted,
-      final Consumer<String> report) {
-    this.parent = parent;
+      final Consumer<String> report,
+      final Function<RecentGame, String> mapPicture) {
+    this.showPage = showPage;
     this.session = session;
     this.icons = icons;
     this.changed = changed;
     this.accountDeleted = accountDeleted;
     this.report = report;
+    this.mapPicture = mapPicture;
   }
 
   /** The profile of a player; the player's own is editable (icon, status). */
   void showProfile(final String username) {
     final String title = username.equalsIgnoreCase(session.getUsername()) ? "My profile" : username;
-    show(newDialog(title), newProfileView(username));
+    showPage.accept(title, OnlineUi.centered(newProfileView(username)));
   }
 
   @VisibleForTesting
   CrossplayProfileView newProfileView(final String username) {
-    return new CrossplayProfileView(session, icons, changed, report, username);
+    return new CrossplayProfileView(session, icons, changed, report, mapPicture, username);
   }
 
   /** The players with the highest ratings; a click on one opens the profile. */
   void showLeaderboard() {
-    show(newDialog("Top players"), new CrossplayLeaderboard(session, this::showProfile));
+    showPage.accept(
+        "Top players", OnlineUi.centered(new CrossplayLeaderboard(session, this::showProfile)));
   }
 
   /** The player's own account: e-mail, notifications, password, delete account. */
   void showAccount() {
-    final JDialog dialog = newDialog("Account");
-    show(
-        dialog,
-        new CrossplayAccount(
-            session,
-            icons,
-            () -> {
-              dialog.dispose();
-              accountDeleted.run();
-            }));
+    showPage.accept(
+        "Account", OnlineUi.centered(new CrossplayAccount(session, icons, accountDeleted)));
   }
 
-  /** Closes the windows that are still open: the sign-in they belong to ended. */
-  void close() {
-    windows.forEach(JDialog::dispose);
-    windows.clear();
-  }
-
-  private JDialog newDialog(final String title) {
-    final Window owner =
-        parent instanceof Window window ? window : SwingUtilities.getWindowAncestor(parent);
-    final JDialog dialog = new JDialog(owner, title, ModalityType.MODELESS);
-    // those the player closed are forgotten
-    windows.removeIf(window -> !window.isDisplayable());
-    windows.add(dialog);
-    dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-    dialog
-        .getRootPane()
-        .registerKeyboardAction(
-            e -> dialog.dispose(),
-            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
-            JComponent.WHEN_IN_FOCUSED_WINDOW);
-    return dialog;
-  }
-
-  private static void show(final JDialog dialog, final JComponent content) {
-    dialog.add(content);
-    dialog.setSize(WINDOW_SIZE);
-    dialog.setLocationRelativeTo(dialog.getOwner());
-    dialog.setVisible(true);
-  }
-
-  // what the windows share
+  // what the pages share
 
   /** A label for a text of a player or of the server, which is never read as HTML. */
   static JLabel newText(final String text) {

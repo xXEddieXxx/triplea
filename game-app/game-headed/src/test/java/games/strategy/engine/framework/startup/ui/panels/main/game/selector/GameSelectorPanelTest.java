@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.properties.IEditableProperty;
+import games.strategy.engine.data.properties.PropertiesUi;
 import games.strategy.engine.framework.I18nEngineFramework;
 import games.strategy.engine.framework.startup.ui.IGamePropertiesCache;
 import games.strategy.triplea.settings.ClientSetting;
@@ -15,8 +16,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.swing.AbstractButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -165,8 +168,56 @@ final class GameSelectorPanelTest {
         .containsExactly("Classic|Load", "|Delete");
   }
 
+  @DisplayName("Loading a rule set shows its values in the options shown, without a new layout")
+  @Test
+  void ruleSetValuesShowInPlace() throws Exception {
+    model.setCanSelect(true);
+    final GameData game = TestMapGameData.REVISED.getGameData();
+    final IEditableProperty<?> option = givenOnOffOption(game);
+    final boolean loaded = !(Boolean) option.getValue();
+    final GameSelectorPanel withRuleSets =
+        new GameSelectorPanel(
+            model,
+            (parent, load) -> {},
+            new RuleSetsInMemory(new ArrayList<>(), data -> option.validateAndSet(loaded)));
+    model.addObserver(withRuleSets);
+    model.setGameData(game);
+    waitForEdt();
+    final PropertiesUi before = optionsShown(withRuleSets);
+
+    withRuleSets.useRuleSet("Classic");
+
+    assertThat(optionsShown(withRuleSets))
+        .as("a new layout loses the scroll position and makes the tab flicker")
+        .isSameAs(before);
+    assertThat(
+            componentsIn(before)
+                .filter(JCheckBox.class::isInstance)
+                .map(JCheckBox.class::cast)
+                .filter(box -> option.getName().equals(box.getText()))
+                .findFirst()
+                .orElseThrow()
+                .isSelected())
+        .as("the check box shows the rule set's value")
+        .isEqualTo(loaded);
+  }
+
+  private static PropertiesUi optionsShown(final GameSelectorPanel panel) {
+    return componentsIn(panel.getOptionsPanel())
+        .filter(PropertiesUi.class::isInstance)
+        .map(PropertiesUi.class::cast)
+        .findFirst()
+        .orElseThrow();
+  }
+
   /** Rule sets kept in a list, so tests stay off the player's folder. */
-  private record RuleSetsInMemory(List<String> names) implements IGamePropertiesCache {
+  private record RuleSetsInMemory(List<String> names, Consumer<GameData> load)
+      implements IGamePropertiesCache {
+    RuleSetsInMemory(final List<String> names) {
+      // the test does not load
+      this(names, data -> {});
+    }
+
     @Override
     public void saveRuleSet(final GameData gameData, final String name) {
       names.add(name);
@@ -179,7 +230,7 @@ final class GameSelectorPanelTest {
 
     @Override
     public void loadRuleSetInto(final GameData gameData, final String name) {
-      // the test does not load
+      load.accept(gameData);
     }
 
     @Override

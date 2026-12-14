@@ -1,6 +1,8 @@
 package games.strategy.engine.lobby.crossplay;
 
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
+import games.strategy.engine.framework.map.download.MapPreviews;
+import games.strategy.engine.framework.map.download.MapPreviews.Size;
 import games.strategy.engine.framework.startup.ui.Pill;
 import games.strategy.engine.lobby.crossplay.CrossplayAchievements.Badge;
 import games.strategy.engine.lobby.crossplay.CrossplayAchievements.Scenario;
@@ -12,7 +14,13 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.RecentGame;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Stats;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Username;
 import games.strategy.engine.lobby.crossplay.CrossplayProfiles.Requests;
+import games.strategy.engine.lobby.ui.GameBoard;
+import games.strategy.engine.lobby.ui.GameBoard.Entry;
+import games.strategy.engine.lobby.ui.OnlineUi;
+import games.strategy.engine.lobby.ui.OnlineUi.Glyph;
+import games.strategy.engine.lobby.ui.OnlineUi.Surface;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.io.Serial;
@@ -27,10 +35,12 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -61,6 +71,7 @@ final class CrossplayProfileView extends JPanel {
 
   private static final int AVATAR_SIZE = 88;
   private static final String SEPARATOR = "  ·  ";
+  private static final List<String> GAME_COLUMNS = List.of("Game", "Result", "Rating");
   private static final Pattern ROMAN_NUMERAL = Pattern.compile("[ivx]+", Pattern.CASE_INSENSITIVE);
   private static final Pattern CAMEL_CASE_GAP = Pattern.compile("(?<=[a-z])(?=[A-Z])");
 
@@ -68,24 +79,29 @@ final class CrossplayProfileView extends JPanel {
   private final transient CrossplayPlayerIcons icons;
   private final transient Runnable changed;
   private final transient Consumer<String> report;
+  private final transient Function<RecentGame, String> mapPicture;
   private final transient Requests requests = new Requests();
+  private final transient MapPreviews previews = new MapPreviews(Size.ROW);
   private final JScrollPane scroll = SwingComponents.newJScrollPane(new JPanel());
 
   /**
    * @param changed Runs on the event thread after the player changed something others see.
    * @param report Opens the report dialog for a username.
+   * @param mapPicture The picture of a game's map if it is installed, else empty.
    */
   CrossplayProfileView(
       final CrossplaySession session,
       final CrossplayPlayerIcons icons,
       final Runnable changed,
       final Consumer<String> report,
+      final Function<RecentGame, String> mapPicture,
       final String username) {
     super(new BorderLayout());
     this.session = session;
     this.icons = icons;
     this.changed = changed;
     this.report = report;
+    this.mapPicture = mapPicture;
     requests.message().setBorder(BorderFactory.createEmptyBorder(8, 20, 0, 20));
     add(requests.message(), BorderLayout.NORTH);
     add(scroll, BorderLayout.CENTER);
@@ -93,51 +109,77 @@ final class CrossplayProfileView extends JPanel {
         () -> session.call((api, token) -> api.profile(token, username)), this::showProfile);
   }
 
+  /**
+   * As a page of the desktop: a band with picture, name, status, rating and what the player can do
+   * at the top; below it, one section under the other, the statistics, the badges, the recent games
+   * as a match history and the maps.
+   */
   private void showProfile(final Profile profile) {
     // every other place that shows the player follows
     icons.learn(profile.username(), profile.icon());
-    final List<JComponent> rows = new ArrayList<>();
-    rows.add(newHeader(profile));
-    rows.add(
+    final Actions actions =
         profile.username().equalsIgnoreCase(session.getUsername())
             ? newOwnActions(profile)
-            : newActions(profile.username()));
+            : new Actions(newActions(profile.username()), Box.createVerticalStrut(0));
+    // one column of sections as in the app: side by side, a narrow page cut the statistics short
+    final List<JComponent> rows = new ArrayList<>(List.of(newHeader(profile, actions)));
     rows.addAll(newStats(profile));
     rows.addAll(newAchievements(profile));
-    rows.addAll(newMaps(profile));
     rows.addAll(newRecentGames(profile));
+    rows.addAll(newMaps(profile));
     showColumn(rows);
   }
 
-  private static JComponent newHeader(final Profile profile) {
+  /**
+   * What the player can do on a profile.
+   *
+   * @param buttons At the right of the band.
+   * @param below Under the band's line, eg the status being edited.
+   */
+  private record Actions(JComponent buttons, Component below) {}
+
+  private static JComponent newHeader(final Profile profile, final Actions actions) {
     final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 4));
-    texts.add(CrossplayProfiles.newTitle(profile.username(), 6));
+    texts.setOpaque(false);
+    texts.add(CrossplayProfiles.newTitle(profile.username(), 8));
     if (!profile.status().isBlank()) {
       texts.add(CrossplayProfiles.newNote(profile.status()));
     }
+    texts.add(
+        CrossplayProfiles.newLine(
+            Pill.newAccented("Rating " + profile.ratingOrStart()),
+            Pill.newQuiet(profile.ratedGames() + " rated games")));
     // beside the middle of the picture, not spread over its height
     final JPanel beside = new JPanel(new GridBagLayout());
+    beside.setOpaque(false);
     beside.add(
         texts,
         new GridBagConstraintsBuilder(0, 0)
             .weightX(1)
             .fill(GridBagConstraintsFill.HORIZONTAL)
             .build());
-    final JPanel header = new JPanel(new BorderLayout(16, 0));
-    header.add(
+    final JPanel line = new JPanel(new BorderLayout(20, 0));
+    line.setOpaque(false);
+    line.add(
         new JLabel(CrossplayIcons.avatar(profile.username(), profile.icon(), AVATAR_SIZE)),
         BorderLayout.WEST);
-    header.add(beside, BorderLayout.CENTER);
-    return header;
+    line.add(beside, BorderLayout.CENTER);
+    line.add(OnlineUi.centeredVertically(actions.buttons()), BorderLayout.EAST);
+    final Surface band = new Surface(new BorderLayout(0, 8), OnlineUi.surface());
+    band.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+    band.add(line, BorderLayout.CENTER);
+    band.add(actions.below(), BorderLayout.SOUTH);
+    return band;
   }
 
   /** The player's own profile: the status and the icon can be changed. */
-  private JComponent newOwnActions(final Profile profile) {
+  private Actions newOwnActions(final Profile profile) {
     final JTextField status = new JTextField(profile.status(), 26);
     status.addActionListener(e -> saveStatus(status.getText()));
     final JButton save = CrossplayProfiles.newButton("Save", () -> saveStatus(status.getText()));
     LookAndFeel.setPrimaryButtonStyle(save);
     final JPanel editor = new JPanel(new BorderLayout(0, 4));
+    editor.setOpaque(false);
     editor.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
     editor.add(
         CrossplayProfiles.newLine(
@@ -147,9 +189,7 @@ final class CrossplayProfileView extends JPanel {
         CrossplayProfiles.newNote("Up to " + MAX_STATUS + " characters; empty for no status"),
         BorderLayout.SOUTH);
     editor.setVisible(false);
-
-    final JPanel actions = new JPanel(new BorderLayout());
-    actions.add(
+    return new Actions(
         CrossplayProfiles.newLine(
             CrossplayProfiles.newButton(
                 "Edit status",
@@ -158,9 +198,7 @@ final class CrossplayProfileView extends JPanel {
                   status.requestFocusInWindow();
                 }),
             CrossplayProfiles.newButton("Change icon", () -> showIconPicker(profile))),
-        BorderLayout.NORTH);
-    actions.add(editor, BorderLayout.CENTER);
-    return actions;
+        editor);
   }
 
   private void saveStatus(final String text) {
@@ -330,16 +368,32 @@ final class CrossplayProfileView extends JPanel {
     if (earned.isEmpty()) {
       rows.add(CrossplayProfiles.newNote("No achievements yet"));
     }
+    // a grid of badges, two in a row
+    final JPanel badges = new JPanel(new GridLayout(0, 2, 8, 8));
     earned.forEach(
         achievement ->
             CrossplayAchievements.badge(achievement.id())
                 .map(
                     badge ->
-                        newEntry(
+                        newBadge(
                             badge.name(),
                             join(badge.description(), "earned " + date(achievement.unlockedAt()))))
-                .ifPresent(rows::add));
+                .ifPresent(badges::add));
+    if (badges.getComponentCount() > 0) {
+      rows.add(badges);
+    }
     return rows;
+  }
+
+  /** A badge as a small card: the trophy, its name and, cut short, what it is for. */
+  private static JComponent newBadge(final String name, final String about) {
+    final JPanel card = new JPanel(new BorderLayout(8, 0));
+    LookAndFeel.setCardStyle(card);
+    card.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+    card.setToolTipText(about);
+    card.add(new JLabel(OnlineUi.newIcon(Glyph.TROPHY, 22)), BorderLayout.WEST);
+    card.add(newEntry(name, about), BorderLayout.CENTER);
+    return card;
   }
 
   /** The scenarios the player finished a game on, the one with the most wins first. */
@@ -378,53 +432,51 @@ final class CrossplayProfileView extends JPanel {
   /** A name with a quiet line about it below. */
   private static JComponent newEntry(final String name, final String about) {
     final JPanel entry = new JPanel(new GridLayout(0, 1, 0, 1));
+    // what it lies on shows through, eg a badge's card
+    entry.setOpaque(false);
     entry.add(CrossplayProfiles.newTitle(name, 0));
     entry.add(CrossplayProfiles.newNote(about));
     return entry;
   }
 
-  private static List<JComponent> newRecentGames(final Profile profile) {
+  /**
+   * The last games across the page as the board's table of games, a match history: a row each with
+   * the map's picture, the game's name and below it the player's nations, the map and the day; how
+   * it ended and the rating change in their columns.
+   */
+  private List<JComponent> newRecentGames(final Profile profile) {
     final List<RecentGame> games = Optional.ofNullable(profile.recentGames()).orElse(List.of());
     final List<JComponent> rows = new ArrayList<>();
     rows.add(CrossplayProfiles.newSection("Recent games"));
     if (games.isEmpty()) {
       rows.add(CrossplayProfiles.newNote("No finished games yet"));
+    } else {
+      rows.add(
+          GameBoard.newTable(previews, GAME_COLUMNS, games.stream().map(this::entryOf).toList()));
     }
-    games.stream().map(CrossplayProfileView::newGame).forEach(rows::add);
     return rows;
   }
 
-  /** An ended game: how it ended and its name, below them map, nations and day; the rating. */
-  private static JComponent newGame(final RecentGame game) {
+  private Entry entryOf(final RecentGame game) {
     final String map = mapTitle(game.mapName());
-    final JLabel details =
-        CrossplayProfiles.newNote(
+    return Entry.builder()
+        .title(game.gameName())
+        .picture(mapPicture.apply(game))
+        .status(
             join(
-                map.equalsIgnoreCase(game.gameName()) ? "" : map,
                 game.nations().stream()
                     .map(CrossplayProfileView::nationName)
                     .collect(Collectors.joining(", ")),
+                map.equalsIgnoreCase(game.gameName()) ? "" : map,
                 game.vsAi() ? "vs AI" : "",
-                date(game.endedAt())));
-    LookAndFeel.setSmallStyle(details);
-    final JPanel texts = new JPanel(new GridLayout(0, 1, 0, 4));
-    texts.setOpaque(false);
-    texts.add(
-        CrossplayProfiles.newLine(
-            "won".equals(game.result())
-                ? Pill.newAccented("Won")
-                : Pill.newQuiet(capitalized(game.result())),
-            CrossplayProfiles.newTitle(game.gameName(), 0)));
-    texts.add(details);
-    final JPanel card = new JPanel(new BorderLayout(12, 0));
-    card.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-    LookAndFeel.setCardStyle(card);
-    card.add(texts, BorderLayout.CENTER);
-    // the sign carries the meaning; an unrated game changed nothing
-    Optional.ofNullable(game.ratingChange())
-        .map(change -> CrossplayProfiles.newTitle(change < 0 ? "−" + -change : "+" + change, 0))
-        .ifPresent(delta -> card.add(delta, BorderLayout.EAST));
-    return card;
+                date(game.endedAt())))
+        .cell(capitalized(game.result()))
+        // the sign carries the meaning; an unrated game changed nothing
+        .cell(
+            Optional.ofNullable(game.ratingChange())
+                .map(change -> change < 0 ? "−" + -change : "+" + change)
+                .orElse("–"))
+        .build();
   }
 
   /** A map by its folder, eg "World War II V3" for world_war_ii_v3. */

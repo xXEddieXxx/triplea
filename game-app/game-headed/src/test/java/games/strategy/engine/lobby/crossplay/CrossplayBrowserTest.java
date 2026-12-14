@@ -22,6 +22,7 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.Game;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Tokens;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Turn;
+import games.strategy.engine.lobby.ui.WarRoom.Area;
 import java.awt.Component;
 import java.awt.Container;
 import java.net.URI;
@@ -31,7 +32,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import javax.swing.JButton;
@@ -83,9 +83,9 @@ final class CrossplayBrowserTest {
     server.stop();
   }
 
-  @DisplayName("The tabs count the games waiting for the player and the requests and messages")
+  @DisplayName("Games counts the games waiting for the player, the right column the requests")
   @Test
-  void tabsCount() throws Exception {
+  void areasCount() throws Exception {
     whenShown(
         new Lists(
             List.of(game(List.of(ALICE), new Turn("Russians", "alice", false))),
@@ -97,12 +97,34 @@ final class CrossplayBrowserTest {
             new ActivePlayers(7, List.of(new ActivePlayer("bob", null, true))),
             List.of()));
 
-    assertThat(IntStream.range(0, 3).mapToObj(browser.getTabs()::getTitleAt))
-        .as("as the mobile app counts: bob's request and carol's unread messages need the player")
-        .containsExactly("Games  ·  1", "Lobby", "Friends  ·  2");
+    assertThat(
+            onEventThread(() -> Stream.of(Area.values()).map(browser.getAreas()::titleOf).toList()))
+        .as("as the mobile app counts: alice's turn waits for her, the lobby has nothing for her")
+        .containsExactly("Games · 1", "Lobby");
+    assertThat(labelTexts())
+        .as("bob's request on top of the right column; carol's 2 unread messages on her row")
+        .contains("REQUESTS · 1", "2");
   }
 
-  @DisplayName("The lobby's chat reads its messages from the start, folded below the tabs")
+  @DisplayName("The right column: requests, friends online and offline, who was active")
+  @Test
+  void whoIsAround() throws Exception {
+    whenShown(
+        new Lists(
+            List.of(game(List.of(ALICE), new Turn("Russians", "alice", false))),
+            List.of(),
+            List.of(
+                Friend.builder().username("bob").status("accepted").online(true).build(),
+                Friend.builder().username("carol").status("incoming").online(true).build()),
+            new ActivePlayers(7, List.of(new ActivePlayer("dave", null, true))),
+            List.of()));
+
+    assertThat(labelTexts())
+        .as("carol only asked to be a friend; the server counted 7 active, of whom it named dave")
+        .contains("REQUESTS · 1", "FRIENDS · 1 ONLINE", "RECENTLY ACTIVE · 7", "bob", "dave");
+  }
+
+  @DisplayName("The lobby's chat reads its messages from the start, before it is opened")
   @Test
   void lobbyChat() {
     await()
@@ -239,9 +261,8 @@ final class CrossplayBrowserTest {
         .containsOnlyOnce("Play");
   }
 
-  private boolean tabsShown() {
-    // the tabs and the lobby's chat are one page
-    return browser.getTabs().getParent().isVisible();
+  private boolean tabsShown() throws Exception {
+    return onEventThread(browser::areasShown);
   }
 
   private void whenShown(final Lists lists) throws Exception {

@@ -233,7 +233,7 @@ final class ForumBrowserLogin {
             () -> {
               final Optional<Player> player;
               try {
-                player = NodeBbGameThreads.withSession(forum, 0, session).signedInPlayer();
+                player = NodeBbGameThreads.withSession(forum, session).signedInPlayer();
               } catch (final IOException | RuntimeException e) {
                 log.info("The forum could not be asked about the session", e);
                 SwingUtilities.invokeLater(

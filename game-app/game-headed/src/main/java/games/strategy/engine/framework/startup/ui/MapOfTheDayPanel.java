@@ -38,9 +38,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
@@ -69,9 +71,9 @@ import org.triplea.swing.SwingAction;
  * right and bottom edge, dimmed and shaded, so that the texts on it stay readable and its left edge
  * fades into the menu. At the top left the area's name, at the top right the arrows to browse the
  * maps; at the bottom left the map's name, whether it is installed with a line about it, and the
- * one action: Play starts a game on an installed map, Install fetches one that is not. A different
- * map each day, of all there are, installed or not; it does not change on its own, the player
- * browses.
+ * one action: Play starts a game on an installed map, Install fetches one that is not. First the
+ * map the player played last, for a new player an easy one, else a different map each day of all
+ * there are, installed or not; it does not change on its own, the player browses.
  */
 @Slf4j
 final class MapOfTheDayPanel extends JPanel {
@@ -109,12 +111,20 @@ final class MapOfTheDayPanel extends JPanel {
   private static final int TIMEOUT_MILLIS = 10_000;
   private static final Pattern ROMAN_NUMERAL = Pattern.compile("[ivx]+");
   private static final String TUTORIAL_MAP = "tutorial";
+
+  /**
+   * Well-known maps to start with, as {@link InstalledMapsListing#normalizeName} names them; maps
+   * the server tags "difficulty: easy" join them.
+   */
+  private static final Set<String> STARTER_MAPS = Set.of("worldwariiclassic", "worldwariirevised");
+
   private static final String MAP = "map";
   private static final String MESSAGE = "message";
   private static final String LOADING = "loading";
 
   private final I18nResourceBundle bundle;
   private final JPanel head = new JPanel(new BorderLayout(MenuSpacing.M, 0));
+  private final JLabel heading;
   private final CardLayout infoCards = new CardLayout();
   private final JPanel info = new JPanel(infoCards);
   private final JLabel name = new JLabel();
@@ -125,6 +135,7 @@ final class MapOfTheDayPanel extends JPanel {
   private final JPanel browse;
   private final JButton actionButton;
   private transient List<FeaturedMap> maps = List.of();
+  private transient Selection selection = new Selection(List.of(), 0, Choice.OF_THE_DAY);
   private int shown;
   private int gutter = MenuSpacing.L;
   private int bandHeight;
@@ -149,12 +160,14 @@ final class MapOfTheDayPanel extends JPanel {
   }
 
   /**
+   * @param lastGame the game XML the player played last; empty for a new player
    * @param play starts a local game on the game XML
    */
   MapOfTheDayPanel(
       final I18nResourceBundle bundle,
       final Supplier<InstalledMapsListing> installedMaps,
       final Supplier<List<MapDownloadItem>> mapsToDownload,
+      final Supplier<Optional<Path>> lastGame,
       final Consumer<Path> play) {
     super(null);
     this.bundle = bundle;
@@ -176,10 +189,12 @@ final class MapOfTheDayPanel extends JPanel {
     actionButton.setMargin(new Insets(MenuSpacing.S, 22, MenuSpacing.S, 22));
 
     head.setOpaque(false);
-    head.add(
+    heading =
         SectionHeading.newLabel(
-            bundle.getText(PREFIX + "Title"), Kind.MAP, UIManager.getColor("Label.foreground")),
-        BorderLayout.WEST);
+            bundle.getText(PREFIX + Choice.OF_THE_DAY.key),
+            Kind.MAP,
+            UIManager.getColor("Label.foreground"));
+    head.add(heading, BorderLayout.WEST);
     browse.setVisible(false);
     head.add(browse, BorderLayout.EAST);
     info.setOpaque(false);
@@ -197,7 +212,7 @@ final class MapOfTheDayPanel extends JPanel {
     getActionMap().put("previous", SwingAction.of("previous", () -> showMap(shown - 1)));
     getActionMap().put("next", SwingAction.of("next", () -> showMap(shown + 1)));
     infoCards.show(info, LOADING);
-    readMaps(installedMaps, mapsToDownload);
+    readMaps(installedMaps, mapsToDownload, lastGame);
   }
 
   /**
@@ -301,17 +316,25 @@ final class MapOfTheDayPanel extends JPanel {
   /** Reads the maps in the background: the maps folder and the server must not freeze the menu. */
   private void readMaps(
       final Supplier<InstalledMapsListing> installedMaps,
-      final Supplier<List<MapDownloadItem>> mapsToDownload) {
-    new SwingWorker<List<FeaturedMap>, Void>() {
+      final Supplier<List<MapDownloadItem>> mapsToDownload,
+      final Supplier<Optional<Path>> lastGame) {
+    new SwingWorker<Selection, Void>() {
       @Override
-      protected List<FeaturedMap> doInBackground() {
-        return featuredMaps(installedMaps.get(), mapsToDownload.get());
+      protected Selection doInBackground() {
+        final List<MapDownloadItem> downloads = mapsToDownload.get();
+        final @Nullable Path last = lastGame.get().orElse(null);
+        return select(
+            featuredMaps(installedMaps.get(), downloads, last),
+            last,
+            easyMapNames(downloads),
+            LocalDate.now());
       }
 
       @Override
       protected void done() {
         try {
-          maps = get();
+          selection = get();
+          maps = selection.maps();
         } catch (final InterruptedException e) {
           Thread.currentThread().interrupt();
         } catch (final ExecutionException e) {
@@ -323,10 +346,86 @@ final class MapOfTheDayPanel extends JPanel {
         } else {
           infoCards.show(info, MAP);
           browse.setVisible(true);
-          showMap(mapOfTheDay(maps.size(), LocalDate.now()));
+          showMap(selection.first());
         }
       }
     }.execute();
+  }
+
+  /** Why the map shown first was chosen; the heading names it while that map shows. */
+  enum Choice {
+    LAST_PLAYED("LastPlayed"),
+    FOR_BEGINNERS("ForBeginners"),
+    OF_THE_DAY("Title");
+
+    private final String key;
+
+    Choice(final String key) {
+      this.key = key;
+    }
+  }
+
+  /** The maps to browse and the one to show first, with why. */
+  @VisibleForTesting
+  record Selection(List<FeaturedMap> maps, int first, Choice choice) {}
+
+  /**
+   * The map to show first: the one of the game played last, else an easy one (an installed one
+   * before one to download), else the map of the day.
+   *
+   * @param lastGame the game XML played last; null for a new player
+   * @param easyMaps the {@link InstalledMapsListing#normalizeName normalized names} of easy maps
+   */
+  @VisibleForTesting
+  static Selection select(
+      final List<FeaturedMap> maps,
+      final @Nullable Path lastGame,
+      final Set<String> easyMaps,
+      final LocalDate day) {
+    if (maps.isEmpty()) {
+      return new Selection(maps, 0, Choice.OF_THE_DAY);
+    }
+    final Optional<Integer> lastPlayed =
+        indexOf(maps, map -> map.gameXml().filter(game -> isSameFile(game, lastGame)).isPresent());
+    if (lastPlayed.isPresent()) {
+      return new Selection(maps, lastPlayed.get(), Choice.LAST_PLAYED);
+    }
+    final Predicate<FeaturedMap> easy =
+        map -> easyMaps.contains(InstalledMapsListing.normalizeName(map.mapName()));
+    return indexOf(maps, easy.and(map -> map.gameXml().isPresent()))
+        .or(() -> indexOf(maps, easy))
+        .map(index -> new Selection(maps, index, Choice.FOR_BEGINNERS))
+        .orElseGet(() -> new Selection(maps, mapOfTheDay(maps.size(), day), Choice.OF_THE_DAY));
+  }
+
+  private static Optional<Integer> indexOf(
+      final List<FeaturedMap> maps, final Predicate<FeaturedMap> wanted) {
+    return IntStream.range(0, maps.size())
+        .filter(i -> wanted.test(maps.get(i)))
+        .boxed()
+        .findFirst();
+  }
+
+  private static boolean isSameFile(final Path game, final @Nullable Path lastGame) {
+    return lastGame != null
+        && game.toAbsolutePath().normalize().equals(lastGame.toAbsolutePath().normalize());
+  }
+
+  /** The starter maps and those the server's listing tags "difficulty: easy". */
+  @VisibleForTesting
+  static Set<String> easyMapNames(final List<MapDownloadItem> mapsToDownload) {
+    return Stream.concat(
+            STARTER_MAPS.stream(),
+            mapsToDownload.stream()
+                .filter(
+                    map ->
+                        map.getMapTags().stream()
+                            .anyMatch(
+                                tag ->
+                                    "difficulty".equalsIgnoreCase(tag.getName())
+                                        && "easy".equalsIgnoreCase(tag.getValue())))
+                .map(map -> InstalledMapsListing.normalizeName(map.getMapName())))
+        .collect(Collectors.toSet());
   }
 
   /** Shows the map at the index, going round at both ends. */
@@ -336,6 +435,9 @@ final class MapOfTheDayPanel extends JPanel {
     }
     shown = Math.floorMod(index, maps.size());
     final FeaturedMap map = maps.get(shown);
+    // the reason belongs to the first map only; browsing shows just maps
+    final String headingKey = shown == selection.first() ? selection.choice().key : "Browse";
+    heading.setText(bundle.getText(PREFIX + headingKey).toUpperCase(Locale.ROOT));
     name.setText(map.title());
     final boolean installed = map.gameXml().isPresent();
     actionButton.setText(bundle.getText(PREFIX + (installed ? "Play" : "Install")) + "  ›");
@@ -660,15 +762,20 @@ final class MapOfTheDayPanel extends JPanel {
 
   /**
    * The installed maps with a game to play and the maps to download that are not installed, sorted
-   * by name; never the tutorial, a lesson rather than a map to show off.
+   * by name; never the tutorial, a lesson rather than a map to show off. An installed map plays its
+   * first game, or the game played last if it is one of the map's.
+   *
+   * @param lastGame the game XML played last; null for none
    */
   @VisibleForTesting
   static List<FeaturedMap> featuredMaps(
-      final InstalledMapsListing listing, final List<MapDownloadItem> mapsToDownload) {
+      final InstalledMapsListing listing,
+      final List<MapDownloadItem> mapsToDownload,
+      final @Nullable Path lastGame) {
     final List<FeaturedMap> installed =
         listing.getInstalledMaps().stream()
             .filter(map -> !isTutorial(map.getMapName()))
-            .map(map -> toFeaturedMap(listing, map))
+            .map(map -> toFeaturedMap(listing, map, lastGame))
             .flatMap(Optional::stream)
             .toList();
     final Set<String> installedNames =
@@ -693,9 +800,16 @@ final class MapOfTheDayPanel extends JPanel {
   }
 
   private static Optional<FeaturedMap> toFeaturedMap(
-      final InstalledMapsListing listing, final InstalledMap map) {
-    final Optional<Path> gameXml =
+      final InstalledMapsListing listing, final InstalledMap map, final @Nullable Path lastGame) {
+    final Optional<Path> firstGame =
         map.getGameNames().stream().findFirst().flatMap(map::getGameXmlFilePath);
+    final Optional<Path> gameXml =
+        map.getGameNames().stream()
+            .map(map::getGameXmlFilePath)
+            .flatMap(Optional::stream)
+            .filter(game -> isSameFile(game, lastGame))
+            .findFirst()
+            .or(() -> firstGame);
     final Optional<Path> folder = listing.findMapFolderByName(map.getMapName());
     if (gameXml.isEmpty() || folder.isEmpty()) {
       return Optional.empty();

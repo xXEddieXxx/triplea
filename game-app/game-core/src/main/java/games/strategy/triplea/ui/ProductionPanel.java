@@ -19,8 +19,10 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.image.UnitImageFactory.ImageKey;
 import games.strategy.ui.ScrollableTextField;
 import games.strategy.ui.ScrollableTextFieldListener;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -44,6 +46,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.EtchedBorder;
@@ -59,6 +62,7 @@ import org.triplea.swing.key.binding.SwingKeyBinding;
 
 class ProductionPanel extends JPanel {
   private static final long serialVersionUID = -1539053979479586609L;
+  private static final String UNIT_VALUES_LEGEND = "Attack | Defense | Movement";
 
   protected final UiContext uiContext;
   protected final List<Rule> rules = new ArrayList<>();
@@ -142,21 +146,6 @@ class ProductionPanel extends JPanel {
   protected void initLayout() {
     this.removeAll();
     this.setLayout(new GridBagLayout());
-    final JLabel legendLabel = new JLabel("Attack | Defense | Movement");
-    this.add(
-        legendLabel,
-        new GridBagConstraints(
-            0,
-            0,
-            30,
-            1,
-            1,
-            1,
-            GridBagConstraints.EAST,
-            GridBagConstraints.HORIZONTAL,
-            new Insets(8, 8, 8, 0),
-            0,
-            0));
     final JScrollPane scroll = new JScrollPane(createUnitsPanel());
     scroll.setBorder(BorderFactory.createEmptyBorder());
     final Dimension screenResolution = Toolkit.getDefaultToolkit().getScreenSize();
@@ -188,48 +177,39 @@ class ProductionPanel extends JPanel {
             0,
             0));
     this.add(
-        left,
+        newFooter(),
         new GridBagConstraints(
             0,
             2,
-            1,
-            1,
-            1,
-            1,
-            GridBagConstraints.WEST,
-            GridBagConstraints.NONE,
-            new Insets(8, 8, 0, 12),
-            0,
-            0));
-    this.add(
-        remainingResources,
-        new GridBagConstraints(
-            1,
-            2,
-            1,
-            1,
-            1,
-            1,
-            GridBagConstraints.WEST,
-            GridBagConstraints.NONE,
-            new Insets(8, 8, 0, 12),
-            0,
-            0));
-    this.add(
-        done,
-        new GridBagConstraints(
-            0,
-            3,
             30,
             1,
             1,
-            1,
-            GridBagConstraints.CENTER,
-            GridBagConstraints.NONE,
-            new Insets(0, 0, 8, 0),
+            0,
+            GridBagConstraints.WEST,
+            GridBagConstraints.HORIZONTAL,
+            new Insets(0, 0, 0, 0),
             0,
             0));
     this.setMaximumSize(new Dimension(availWidth, availHeight));
+  }
+
+  /**
+   * The bottom of the window, above a separator line: on the left what the purchase costs, then
+   * what the numbers of the units mean, and Done at the right end, as the main button of a window.
+   */
+  protected JPanel newFooter() {
+    final JPanel totals = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    totals.add(left);
+    totals.add(remainingResources);
+    final JLabel legend = new JLabel(UNIT_VALUES_LEGEND, SwingConstants.RIGHT);
+    legend.setForeground(LookAndFeel.getSecondaryTextColor());
+    legend.setToolTipText("The numbers under each unit's name");
+    final JPanel footer = new JPanel(new BorderLayout(12, 0));
+    footer.setBorder(LookAndFeel.newFooterBorder());
+    footer.add(totals, BorderLayout.WEST);
+    footer.add(legend, BorderLayout.CENTER);
+    footer.add(done, BorderLayout.EAST);
+    return footer;
   }
 
   private JPanel createUnitsPanel() {

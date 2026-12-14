@@ -13,7 +13,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,11 +24,10 @@ import static org.mockito.Mockito.verify;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import games.strategy.engine.framework.startup.ui.ForumBrowserLogin.SignedIn;
-import games.strategy.engine.framework.startup.ui.ForumGamesPanel.Forum;
 import games.strategy.engine.framework.startup.ui.ForumGamesPanel.SignInPage;
 import games.strategy.engine.framework.startup.ui.panels.main.HeadedServerSetupModel;
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameSelectorModel;
-import games.strategy.engine.posted.game.pbf.NodeBbGameThreads;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.GameThread;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.Player;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.SaveGame;
@@ -52,7 +50,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.swing.AbstractButton;
-import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JTextArea;
@@ -65,6 +62,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.sonatype.goodies.prefs.memory.MemoryPreferences;
+import org.triplea.swing.SwingAction;
 
 final class ForumGamesPanelTest {
   private static final String SESSION = "s%3Asession";
@@ -713,18 +711,23 @@ final class ForumGamesPanelTest {
                     .as("the post shows its first lines")
                     .anyMatch(component -> isButton(component, "Show all")));
     final ForumPost post = postOf(page);
-    assertThat(post.getParent().getPreferredSize().height)
-        .as("folded: the post's first lines only")
-        .isLessThan(post.getPreferredSize().height);
+    // measured on the Swing thread: it lays the HTML out meanwhile, a size read beside it races
+    final List<Integer> folded = heightsOf(post);
+    assertThat(folded.get(0)).as("folded: the post's first lines only").isLessThan(folded.get(1));
 
     SwingUtilities.invokeAndWait(() -> buttonOf(page, "Show all").doClick());
 
     assertThat(componentsOf(page))
         .as("the button that opened it is gone")
         .noneMatch(component -> isButton(component, "Show all"));
-    assertThat(post.getParent().getPreferredSize().height)
-        .as("the whole post shows")
-        .isEqualTo(post.getPreferredSize().height);
+    final List<Integer> open = heightsOf(post);
+    assertThat(open.get(0)).as("the whole post shows").isEqualTo(open.get(1));
+  }
+
+  /** The heights the post's frame and the post itself want, read on the Swing thread. */
+  private static List<Integer> heightsOf(final ForumPost post) throws InterruptedException {
+    return SwingAction.invokeAndWaitResult(
+        () -> List.of(post.getParent().getPreferredSize().height, post.getPreferredSize().height));
   }
 
   private static ForumPost postOf(final ForumGamesPanel page) {
@@ -1103,26 +1106,15 @@ final class ForumGamesPanelTest {
     final ForumGamesPanel page =
         new ForumGamesPanel(
             model,
-            List.of(
-                tripleaForum(),
-                new Forum(
-                    "www.axisandallies.org/forums/",
-                    "http://localhost:" + forum.port() + "/aa/",
-                    0,
-                    ClientSetting.aaForumSession)),
+            List.of(tripleaForum(), aaForum()),
             (parent, forumUrl, onSignedIn, onError) -> openWindows.add(onSignedIn));
     SwingUtilities.invokeAndWait(page::refresh);
 
     SwingUtilities.invokeAndWait(
         () -> {
           buttonOf(page, "Sign in with the forum").doClick();
-          // the player chooses the other forum while the window is open
-          componentsOf(page)
-              .filter(JComboBox.class::isInstance)
-              .map(component -> (JComboBox<?>) component)
-              .findFirst()
-              .orElseThrow()
-              .setSelectedIndex(1);
+          // the player chooses the other forum's card while the window is open
+          forumCardOf(page, NodeBbForum.AXIS_AND_ALLIES.name()).doClick();
         });
     assertThat(buttonOf(page, "Sign in with the forum").isEnabled())
         .as("a second window would take the first one's cookie")
@@ -1190,27 +1182,86 @@ final class ForumGamesPanelTest {
     awaitGames(page, "<html><b>Global 1940</b>");
   }
 
-  @DisplayName("The forums to choose are those of play by forum, each with its own sign-in")
+  @DisplayName(
+      "Browse games on axisandallies.org chooses among its game categories, read newest first,"
+          + " every request with the proof-of-life cookie")
   @Test
-  void forumsAreThoseOfPlayByForum() {
-    assertThat(ForumGamesPanel.FORUMS)
-        .as("named as on the setup; only the TripleA forum's category is known to browse")
-        .extracting(Forum::name, Forum::playByForumCategory)
-        .containsExactly(
-            tuple("forums.triplea-game.org", NodeBbGameThreads.TRIPLEA_PLAY_BY_FORUM_CATEGORY),
-            tuple("www.axisandallies.org/forums/", 0));
+  void browseAxisAndAlliesCategories() throws Exception {
+    givenAaForumSignedIn();
+    final ForumGamesPanel page = new ForumGamesPanel(model, List.of(aaForum()), ANN_SIGNS_IN);
+    SwingUtilities.invokeAndWait(page::refresh);
+    awaitGames(page, "Ann's game");
+
+    SwingUtilities.invokeAndWait(() -> buttonOf(page, "Browse games").doClick());
+    awaitGames(page, "Boardgame game");
+    SwingUtilities.invokeAndWait(() -> buttonOf(page, "League").doClick());
+
+    awaitGames(page, "League match");
+    assertThat(forum.findAll(anyRequestedFor(anyUrl())))
+        .as("its Cloudflare rule lets only requests with the plugin's cookie through")
+        .isNotEmpty()
+        .allSatisfy(
+            request ->
+                assertThat(request.getHeader("Cookie"))
+                    .isEqualTo("express.sid=" + SESSION + "; nbb_human=1"));
+  }
+
+  private void givenAaForumSignedIn() {
+    ClientSetting.aaForumSession.setValueAndFlush(SESSION.toCharArray());
+    forum.stubFor(
+        get(urlEqualTo("/aa/api/config")).willReturn(aResponse().withBody("{\"uid\": 7}")));
+    forum.stubFor(
+        get(urlEqualTo("/aa/api/user/uid/7"))
+            .willReturn(aResponse().withBody("{\"username\": \"Ann\", \"userslug\": \"ann\"}")));
+    forum.stubFor(
+        get(urlEqualTo("/aa/api/user/ann/topics"))
+            .willReturn(
+                aResponse()
+                    .withBody(
+                        // a game category lies below "Play Online Axis & Allies" (65)
+                        "{\"topics\": [{\"tid\": 3, \"title\": \"Ann's game\", \"cid\": 16,"
+                            + " \"category\": {\"cid\": 16, \"parentCid\": 65},"
+                            + " \"lastposttime\": 1700000000000}]}")));
+    forum.stubFor(
+        get(urlPathEqualTo("/aa/api/user/ann/posts"))
+            .willReturn(aResponse().withBody("{\"posts\": []}")));
+    // an older NodeBB: "recently_replied" would list the oldest games first
+    forum.stubFor(
+        get(urlEqualTo("/aa/api/category/16?sort=newest_to_oldest"))
+            .willReturn(
+                aResponse()
+                    .withBody(
+                        "{\"topics\": [{\"tid\": 5, \"title\": \"Boardgame game\","
+                            + " \"lastposttime\": 1700000000000}]}")));
+    forum.stubFor(
+        get(urlEqualTo("/aa/api/category/29?sort=newest_to_oldest"))
+            .willReturn(
+                aResponse()
+                    .withBody(
+                        "{\"topics\": [{\"tid\": 6, \"title\": \"League match\","
+                            + " \"lastposttime\": 1700000000000}]}")));
   }
 
   private ForumGamesPanel givenPage(final SignInPage signInPage) {
     return new ForumGamesPanel(model, List.of(tripleaForum()), signInPage);
   }
 
-  private Forum tripleaForum() {
-    return new Forum(
-        "forums.triplea-game.org",
-        "http://localhost:" + forum.port(),
-        NodeBbGameThreads.TRIPLEA_PLAY_BY_FORUM_CATEGORY,
-        ClientSetting.tripleaForumSession);
+  private NodeBbForum tripleaForum() {
+    return NodeBbForum.TRIPLEA.at("http://localhost:" + forum.port());
+  }
+
+  private NodeBbForum aaForum() {
+    return NodeBbForum.AXIS_AND_ALLIES.at("http://localhost:" + forum.port() + "/aa/");
+  }
+
+  /** The card of the forum in the page's forum choice, by the forum's name. */
+  private static AbstractButton forumCardOf(final ForumGamesPanel page, final String forumName) {
+    return componentsOf(page)
+        .filter(AbstractButton.class::isInstance)
+        .map(AbstractButton.class::cast)
+        .filter(button -> forumName.equals(button.getName()))
+        .findFirst()
+        .orElseThrow();
   }
 
   private static void awaitGames(final ForumGamesPanel page, final String title) {

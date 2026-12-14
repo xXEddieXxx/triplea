@@ -1,10 +1,9 @@
 package games.strategy.engine.lobby.crossplay;
 
 import com.google.common.annotations.VisibleForTesting;
+import games.strategy.engine.lobby.ui.OnlineUi;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
@@ -13,7 +12,6 @@ import java.awt.RenderingHints;
 import java.io.IOException;
 import java.net.URL;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -48,15 +46,6 @@ final class CrossplayIcons {
 
   /** How much of the disc a picture takes. */
   private static final float PICTURE_SHARE = 0.75f;
-
-  private static final List<Color> LETTER_COLORS =
-      List.of(
-          new Color(0x5B4B8A),
-          new Color(0x2F6F8F),
-          new Color(0x8A5A2F),
-          new Color(0x3B5A3B),
-          new Color(0x8F2F5A),
-          new Color(0x2F7F75));
 
   private static final Map<String, Optional<Image>> PICTURES = new ConcurrentHashMap<>();
 
@@ -130,12 +119,6 @@ final class CrossplayIcons {
     }
   }
 
-  /** The color behind the first letter of a name: the app's, so a name looks the same there. */
-  @VisibleForTesting
-  static Color colorOf(final String username) {
-    return LETTER_COLORS.get(Math.floorMod(username.hashCode(), LETTER_COLORS.size()));
-  }
-
   /** The flag of a nation as the app shows it before the nation's name; a letter without one. */
   static Icon flag(final String nation, final int size) {
     return new Flag(nation, size);
@@ -182,22 +165,6 @@ final class CrossplayIcons {
     return graphics;
   }
 
-  /** The first letter of a name in white on a disc. */
-  private static void paintLetter(
-      final Graphics2D graphics, final String name, final Color disc, final int size) {
-    graphics.setColor(disc);
-    graphics.fillOval(0, 0, size, size);
-    final String letter =
-        name.isBlank() ? "?" : name.strip().substring(0, 1).toUpperCase(Locale.ROOT);
-    graphics.setFont(graphics.getFont().deriveFont(Font.PLAIN, size * 0.42f));
-    final FontMetrics metrics = graphics.getFontMetrics();
-    graphics.setColor(Color.WHITE);
-    graphics.drawString(
-        letter,
-        (size - metrics.stringWidth(letter)) / 2,
-        (size - metrics.getHeight()) / 2 + metrics.getAscent());
-  }
-
   private record Avatar(String username, String icon, int size, @Nullable Color dot)
       implements Icon {
     @Override
@@ -217,7 +184,8 @@ final class CrossplayIcons {
         picture(icon)
             .ifPresentOrElse(
                 image -> paintPicture(graphics, image),
-                () -> paintLetter(graphics, username, colorOf(username), size));
+                () ->
+                    OnlineUi.paintLetter(graphics, username, OnlineUi.letterColor(username), size));
         if (dot != null) {
           paintDot(graphics, component);
         }
@@ -228,7 +196,7 @@ final class CrossplayIcons {
 
     /** As the app: the picture, flag or unit, on a quiet disc that it does not fill. */
     private void paintPicture(final Graphics2D graphics, final Image image) {
-      graphics.setColor(CrossplayUi.surfaceHigh());
+      graphics.setColor(OnlineUi.surfaceHigh());
       graphics.fillOval(0, 0, size, size);
       final int room = Math.round(size * PICTURE_SHARE);
       final int margin = (size - room) / 2;
@@ -239,7 +207,7 @@ final class CrossplayIcons {
       final int diameter = Math.max(9, Math.round(size * 0.3f));
       final int corner = size - diameter;
       // a ring in the color behind the picture sets the dot off from it
-      graphics.setColor(component == null ? CrossplayUi.surface() : component.getBackground());
+      graphics.setColor(component == null ? OnlineUi.surface() : component.getBackground());
       graphics.fillOval(corner - 2, corner - 2, diameter + 4, diameter + 4);
       graphics.setColor(dot);
       graphics.fillOval(corner, corner, diameter, diameter);
@@ -265,7 +233,7 @@ final class CrossplayIcons {
         picture(icon)
             .ifPresentOrElse(
                 image -> paintFitted(graphics, icon, image, new Rectangle(0, 0, size, size)),
-                () -> paintLetter(graphics, nation, CrossplayUi.surfaceHigh(), size));
+                () -> OnlineUi.paintLetter(graphics, nation, OnlineUi.surfaceHigh(), size));
       } finally {
         graphics.dispose();
       }

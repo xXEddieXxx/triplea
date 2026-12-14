@@ -83,6 +83,7 @@ final class CommunityPanelTest {
         new MainMenuSources(
             () -> InstalledMapsListing.builder().build(),
             List::of,
+            Optional::empty,
             List::of,
             List::of,
             Optional::empty));

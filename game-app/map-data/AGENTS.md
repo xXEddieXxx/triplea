@@ -16,7 +16,7 @@ These represent "raw" XML data without semantic interpretation. All use Lombok (
 
 ### `org.triplea.map.description.file`
 Handles `map.yml` metadata files:
-- `MapDescriptionYaml` — POJO for map.yml contents (map name, game list with file paths)
+- `MapDescriptionYaml` — POJO for map.yml contents (map name, game list with file paths); `getGameXmlPathForSavedGame` finds a save's game XML (used for its game notes and the XML export) also when the map renamed its only game since, and a name not in map.yml is logged at info, not as a warning (warnings show as error dialogs)
 - `MapDescriptionYamlReader` / `MapDescriptionYamlWriter` — Read/write map.yml files
 - `MapDescriptionYamlGenerator` — Generates map.yml from existing legacy maps
 - `SkinDescriptionYaml` — Skin description support

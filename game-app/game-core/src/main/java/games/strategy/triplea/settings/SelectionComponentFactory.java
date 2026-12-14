@@ -14,6 +14,8 @@ import games.strategy.engine.posted.game.pbf.NodeBbTokenGenerator.TokenInfo;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridBagLayout;
 import java.awt.event.ActionListener;
 import java.io.Serial;
 import java.net.URI;
@@ -27,6 +29,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
+import javax.swing.AbstractButton;
+import javax.swing.Box;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
@@ -48,6 +52,9 @@ import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.JComboBoxBuilder;
 import org.triplea.swing.JTextFieldBuilder;
 import org.triplea.swing.SwingComponents;
+import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
+import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
+import org.triplea.swing.jpanel.GridBagConstraintsFill;
 import org.triplea.swing.jpanel.JPanelBuilder;
 
 /**
@@ -57,6 +64,10 @@ import org.triplea.swing.jpanel.JPanelBuilder;
  */
 final class SelectionComponentFactory {
   private static final int COMBO_BOX_WIDTH = 220;
+  @VisibleForTesting static final int FORM_WIDTH = 320;
+  @VisibleForTesting static final int LABEL_GAP = 4;
+  @VisibleForTesting static final int GROUP_GAP = 12;
+  private static final int ROW_GAP = 8;
 
   private SelectionComponentFactory() {}
 
@@ -70,42 +81,22 @@ final class SelectionComponentFactory {
           new JRadioButton("None", proxyChoice == HttpProxy.ProxyChoice.NONE);
       final JRadioButton systemButton =
           new JRadioButton(
-              "Use System Settings", proxyChoice == HttpProxy.ProxyChoice.USE_SYSTEM_SETTINGS);
+              "Use system settings", proxyChoice == HttpProxy.ProxyChoice.USE_SYSTEM_SETTINGS);
       final JRadioButton userButton =
           new JRadioButton(
-              "Use These Settings:", proxyChoice == HttpProxy.ProxyChoice.USE_USER_PREFERENCES);
+              "Use these settings", proxyChoice == HttpProxy.ProxyChoice.USE_USER_PREFERENCES);
       final JTextField hostText = new JTextField(proxyHostClientSetting.getValue().orElse(""), 20);
       final JTextField portText =
           new JTextField(proxyPortClientSetting.getValue().map(Object::toString).orElse(""), 6);
       final JPanel radioPanel =
-          new JPanelBuilder()
-              .boxLayoutVertical()
-              .addLeftJustified(noneButton)
-              .addLeftJustified(systemButton)
-              .addLeftJustified(userButton)
-              .addLeftJustified(
-                  new JPanelBuilder()
-                      .boxLayoutHorizontal()
-                      .addHorizontalStrut(getRadioButtonLabelHorizontalOffset())
-                      .add(
-                          new JPanelBuilder()
-                              .boxLayoutHorizontal()
-                              .addLeftJustified(new JLabel("Proxy Host:"))
-                              .addLeftJustified(hostText)
-                              .build())
-                      .build())
-              .addLeftJustified(
-                  new JPanelBuilder()
-                      .boxLayoutHorizontal()
-                      .addHorizontalStrut(getRadioButtonLabelHorizontalOffset())
-                      .add(
-                          new JPanelBuilder()
-                              .boxLayoutHorizontal()
-                              .addLeftJustified(new JLabel("Proxy Port:"))
-                              .addLeftJustified(portText)
-                              .build())
-                      .build())
-              .build();
+          newForm(
+              noneButton,
+              systemButton,
+              userButton,
+              new JLabel("Proxy host"),
+              hostText,
+              new JLabel("Proxy port"),
+              portText);
       final ActionListener enableUserSettings =
           e -> {
             if (userButton.isSelected()) {
@@ -199,9 +190,42 @@ final class SelectionComponentFactory {
     };
   }
 
-  private static int getRadioButtonLabelHorizontalOffset() {
-    final JRadioButton radioButton = new JRadioButton("\u200B"); // zero-width space
-    return radioButton.getPreferredSize().width - radioButton.getInsets().right;
+  /**
+   * A control of several fields, laid out as all of them on the settings page: each label above its
+   * field ({@value #LABEL_GAP} px between them), {@value #GROUP_GAP} px between a field and the
+   * next label, {@value #ROW_GAP} px above a row without a label, eg check boxes or a button. Every
+   * form is {@value #FORM_WIDTH} px wide at least, so that the forms of a section line up; fields
+   * fill that width, buttons keep theirs.
+   */
+  @VisibleForTesting
+  static JPanel newForm(final JComponent... rows) {
+    final JPanel form = new JPanel(new GridBagLayout());
+    form.setOpaque(false);
+    for (int i = 0; i < rows.length; i++) {
+      final int top;
+      if (i == 0) {
+        top = 0;
+      } else if (rows[i - 1] instanceof JLabel) {
+        top = LABEL_GAP;
+      } else {
+        top = rows[i] instanceof JLabel ? GROUP_GAP : ROW_GAP;
+      }
+      form.add(
+          rows[i],
+          new GridBagConstraintsBuilder(0, i)
+              .weightX(1)
+              .anchor(GridBagConstraintsAnchor.WEST)
+              .fill(
+                  rows[i] instanceof AbstractButton
+                      ? GridBagConstraintsFill.NONE
+                      : GridBagConstraintsFill.HORIZONTAL)
+              .insets(top, 0, 0, 0)
+              .build());
+    }
+    form.add(
+        Box.createHorizontalStrut(FORM_WIDTH),
+        new GridBagConstraintsBuilder(0, rows.length).build());
+    return form;
   }
 
   /** Text field that only accepts numbers between a certain range. */
@@ -533,12 +557,12 @@ final class SelectionComponentFactory {
     buttonGroup.add(production);
     buttonGroup.add(custom);
 
-    final var selectionPanel =
-        new JPanelBuilder()
-            .boxLayoutVertical()
-            .add(new JPanelBuilder().add(production).add(custom).build())
-            .add(uriField)
-            .build();
+    final JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
+    choices.setOpaque(false);
+    choices.add(production);
+    choices.add(Box.createHorizontalStrut(GROUP_GAP));
+    choices.add(custom);
+    final var selectionPanel = newForm(choices, new JLabel("Custom server address"), uriField);
 
     return new SelectionComponent<>() {
       @Override
@@ -611,59 +635,55 @@ final class SelectionComponentFactory {
           new JPasswordField(credentialToString(passwordSetting::getValue), 20);
 
       private final JPanel panel =
-          new JPanelBuilder()
-              .boxLayoutVertical()
-              .addLeftJustified(new JLabel("Email Server"))
-              .addLeftJustified(serverField)
-              .addLeftJustified(new JLabel("Port"))
-              .addLeftJustified(
-                  new JPanelBuilder()
-                      .boxLayoutHorizontal()
-                      .addLeftJustified(portSpinner)
-                      .addLeftJustified(tlsCheckBox)
-                      .build())
-              .addVerticalStrut(5)
-              .addLeftJustified(
-                  new JButtonBuilder()
-                      .title("Presets...")
-                      .actionListener(
-                          () -> {
-                            final List<String> selections =
-                                knownProviders.stream()
-                                    .map(EmailProviderPreset::getName)
-                                    .collect(Collectors.toList());
-                            final JComboBox<String> comboBox =
-                                JComboBoxBuilder.builder().items(selections).build();
-                            if (JOptionPane.showConfirmDialog(
-                                    this.panel.getParent(),
-                                    new JPanelBuilder().add(comboBox).build(),
-                                    "Select a Preset",
-                                    JOptionPane.OK_CANCEL_OPTION)
-                                == JOptionPane.OK_OPTION) {
+          newForm(
+              new JLabel("Email server"),
+              serverField,
+              new JLabel("Port"),
+              new JPanelBuilder()
+                  .boxLayoutHorizontal()
+                  .addLeftJustified(portSpinner)
+                  .addHorizontalStrut(GROUP_GAP)
+                  .addLeftJustified(tlsCheckBox)
+                  .build(),
+              new JButtonBuilder()
+                  .title("Presets...")
+                  .actionListener(
+                      () -> {
+                        final List<String> selections =
+                            knownProviders.stream()
+                                .map(EmailProviderPreset::getName)
+                                .collect(Collectors.toList());
+                        final JComboBox<String> comboBox =
+                            JComboBoxBuilder.builder().items(selections).build();
+                        if (JOptionPane.showConfirmDialog(
+                                this.panel.getParent(),
+                                new JPanelBuilder().add(comboBox).build(),
+                                "Select a Preset",
+                                JOptionPane.OK_CANCEL_OPTION)
+                            == JOptionPane.OK_OPTION) {
 
-                              EmailProviderPreset.lookupByName((String) comboBox.getSelectedItem())
-                                  .ifPresent(
-                                      preset -> {
-                                        ClientSetting.emailProvider.setValue(preset.getName());
+                          EmailProviderPreset.lookupByName((String) comboBox.getSelectedItem())
+                              .ifPresent(
+                                  preset -> {
+                                    ClientSetting.emailProvider.setValue(preset.getName());
 
-                                        serverField.setText(preset.getServer());
-                                        ClientSetting.emailServerHost.setValue(preset.getServer());
+                                    serverField.setText(preset.getServer());
+                                    ClientSetting.emailServerHost.setValue(preset.getServer());
 
-                                        portSpinner.setValue(preset.getPort());
-                                        ClientSetting.emailServerPort.setValue(preset.getPort());
+                                    portSpinner.setValue(preset.getPort());
+                                    ClientSetting.emailServerPort.setValue(preset.getPort());
 
-                                        tlsCheckBox.setSelected(preset.isUseTlsByDefault());
-                                        ClientSetting.emailServerSecurity.setValueAndFlush(
-                                            preset.isUseTlsByDefault());
-                                      });
-                            }
-                          })
-                      .build())
-              .addLeftJustified(new JLabel("Username"))
-              .addLeftJustified(usernameField)
-              .addLeftJustified(new JLabel("Password"))
-              .addLeftJustified(passwordField)
-              .build();
+                                    tlsCheckBox.setSelected(preset.isUseTlsByDefault());
+                                    ClientSetting.emailServerSecurity.setValueAndFlush(
+                                        preset.isUseTlsByDefault());
+                                  });
+                        }
+                      })
+                  .build(),
+              new JLabel("Username"),
+              usernameField,
+              new JLabel("Password"),
+              passwordField);
 
       @Override
       public JComponent getUiComponent() {
@@ -721,15 +741,13 @@ final class SelectionComponentFactory {
       private final JTextField otpField = new JTextField(20);
 
       private final JPanel mainPanel =
-          new JPanelBuilder()
-              .boxLayoutVertical()
-              .addLeftJustified(new JLabel("Username:"))
-              .addLeftJustified(usernameField)
-              .addLeftJustified(new JLabel("Password:"))
-              .addLeftJustified(passwordField)
-              .addLeftJustified(new JLabel("2FA OTP Code (required for 2FA)"))
-              .addLeftJustified(otpField)
-              .build();
+          newForm(
+              new JLabel("Username"),
+              usernameField,
+              new JLabel("Password"),
+              passwordField,
+              new JLabel("Two-factor code (if the account uses it)"),
+              otpField);
 
       @Override
       public JComponent getUiComponent() {

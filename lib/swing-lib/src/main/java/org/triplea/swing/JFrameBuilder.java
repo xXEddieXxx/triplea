@@ -78,7 +78,6 @@ public class JFrameBuilder {
     if (alwaysOnTop) {
       frame.setAlwaysOnTop(true);
     }
-    Optional.ofNullable(parent).ifPresent(frame::setLocationRelativeTo);
     Optional.ofNullable(layoutManager).ifPresent(frame.getContentPane()::setLayout);
 
     if (closeBehavior == CloseBehavior.EXIT) {
@@ -92,6 +91,8 @@ public class JFrameBuilder {
     if (pack) {
       frame.pack();
     }
+    // once the frame has its size, else its corner and not its middle is put in the parent's middle
+    Optional.ofNullable(parent).ifPresent(frame::setLocationRelativeTo);
     frame.setVisible(visible);
     return frame;
   }

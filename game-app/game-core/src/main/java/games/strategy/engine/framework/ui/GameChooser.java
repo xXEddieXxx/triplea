@@ -64,6 +64,7 @@ import org.triplea.swing.key.binding.SwingKeyBinding;
  */
 @UtilityClass
 public class GameChooser {
+  @VisibleForTesting static final String NO_MATCH = "No game matches the search.";
 
   /**
    * Displays the Game Chooser dialog and invokes the gameChosenCallback if a game is selected.
@@ -250,12 +251,13 @@ public class GameChooser {
         new JButtonBuilder("Cancel").actionListener(dialog::dispose).build();
     SwingKeyBinding.addKeyBinding(cancelButton, KeyCode.ESCAPE, dialog::dispose);
 
+    final JButton okButton = new JButtonBuilder("OK").actionListener(selectAndReturn).build();
     final JPanel buttonsPanel =
         new JPanelBuilder()
             .boxLayoutHorizontal()
             .addHorizontalStrut(30)
             .add(Box.createGlue())
-            .add(new JButtonBuilder("OK").actionListener(selectAndReturn).build())
+            .add(okButton)
             .add(cancelButton)
             .add(Box.createGlue())
             .build();
@@ -264,7 +266,7 @@ public class GameChooser {
     gameList.addListSelectionListener(
         e -> {
           if (!e.getValueIsAdjusting()) {
-            Optional.ofNullable(gameList.getSelectedValue()).ifPresent(showGame);
+            showChosen(gameList.getSelectedValue(), showGame, header, okButton, notesPanel);
           }
         });
     gameList.addMouseListener(
@@ -283,11 +285,31 @@ public class GameChooser {
     dialog.setSize(new Dimension(width, height));
     // the list is wide enough for game and map names next to the search and the order
     mainSplit.setDividerLocation(360);
-    dialog.setLocationRelativeTo(null);
+    // in the middle of the window it was opened from, not of the screen
+    dialog.setLocationRelativeTo(owner);
     dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
     // typing searches at once
     SwingUtilities.invokeLater(searchField::requestFocusInWindow);
     dialog.setVisible(true); // Blocking and waits for user action
+  }
+
+  /**
+   * Shows the chosen game; a search without games leaves nothing to show or choose, so the game's
+   * header goes, OK is off and the notes say why.
+   */
+  @VisibleForTesting
+  static void showChosen(
+      @Nullable final DefaultGameChooserEntry chosen,
+      final Consumer<DefaultGameChooserEntry> showGame,
+      final JComponent header,
+      final JButton okButton,
+      final GameNotesView notes) {
+    Optional.ofNullable(chosen).ifPresent(showGame);
+    header.setVisible(chosen != null);
+    okButton.setEnabled(chosen != null);
+    if (chosen == null) {
+      notes.setText(NO_MATCH);
+    }
   }
 
   /**

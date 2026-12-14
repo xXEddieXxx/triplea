@@ -2,6 +2,7 @@ package games.strategy.engine.lobby.crossplay;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import games.strategy.engine.lobby.ui.OnlineUi;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -64,7 +65,7 @@ final class CrossplayIconsTest {
     assertThat(
             List.of(new Color(painted.getRGB(20, 4), true), new Color(painted.getRGB(0, 0), true)))
         .as("round: the color of the name near the top, nothing in the corner")
-        .containsExactly(CrossplayIcons.colorOf("bob"), new Color(0, 0, 0, 0));
+        .containsExactly(OnlineUi.letterColor("bob"), new Color(0, 0, 0, 0));
   }
 
   @DisplayName("An icon is called by what it shows")

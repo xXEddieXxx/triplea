@@ -231,7 +231,7 @@ enum ClientSettingSwingUiBinding implements GameSettingUiBinding<JComponent> {
   ARROW_KEY_SCROLL_SPEED_BINDING(
       "Arrow key scrolling",
       SettingGroup.ZOOM_AND_SCROLLING,
-      "How far one press of an arrow key moves the map, in pixels") {
+      "How far one press of Shift and an arrow key moves the map, in pixels") {
     @Override
     public SelectionComponent<JComponent> newSelectionComponent() {
       return intSlider(ClientSetting.arrowKeyScrollSpeed, 0, 500, PIXELS);
@@ -241,7 +241,7 @@ enum ClientSettingSwingUiBinding implements GameSettingUiBinding<JComponent> {
   FASTER_ARROW_KEY_SCROLL_BINDING(
       "Arrow keys with Ctrl",
       SettingGroup.ZOOM_AND_SCROLLING,
-      "How many times farther the map moves while you hold Ctrl with an arrow key") {
+      "How many times farther the map moves while you hold Ctrl with Shift and an arrow key") {
     @Override
     public SelectionComponent<JComponent> newSelectionComponent() {
       return intSlider(ClientSetting.fasterArrowKeyScrollMultiplier, 1, 10, "×");

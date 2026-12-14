@@ -1,139 +1,88 @@
 package games.strategy.engine.framework.startup.ui.posted.game.pbf;
 
+import static games.strategy.engine.framework.startup.ui.posted.game.FormRow.Validity.INVALID;
+import static games.strategy.engine.framework.startup.ui.posted.game.FormRow.Validity.VALID;
+
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
+import games.strategy.engine.framework.startup.ui.posted.game.FormCard;
+import games.strategy.engine.framework.startup.ui.posted.game.FormRow;
 import games.strategy.engine.framework.startup.ui.posted.game.HelpTexts;
 import games.strategy.engine.framework.startup.ui.posted.game.pbf.ForumPosterEditorViewModel.ThreadChoice;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.Player;
 import games.strategy.engine.posted.game.pbf.OldForumGames;
 import games.strategy.triplea.settings.ClientSetting;
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import javax.annotation.Nullable;
-import javax.swing.ButtonGroup;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
-import javax.swing.JRadioButton;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.triplea.java.ThreadRunner;
 import org.triplea.java.ViewModelListener;
-import org.triplea.swing.CollapsiblePanel;
 import org.triplea.swing.DocumentListenerBuilder;
-import org.triplea.swing.JButtonBuilder;
+import org.triplea.swing.HelpHint;
 import org.triplea.swing.JCheckBoxBuilder;
-import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
-import org.triplea.swing.jpanel.GridBagConstraintsFill;
-import org.triplea.swing.jpanel.JPanelBuilder;
 
 /**
- * Where the game's turns are posted: the forum, whether the player is signed in there, the game's
- * thread and, under "More options", what a post includes. The login with username and password
- * shows only for the A&amp;A forum without a session.
+ * The "Forum" card of the setup: the forum as a small choice with the sign-in on one line under it,
+ * the game's thread as one row (a new one's title, or an existing one's address with Choose game
+ * and View thread), the login with username and password only for the A&amp;A forum without a
+ * session, and what each post includes.
  */
-class ForumPosterEditor extends JPanel implements ViewModelListener<ForumPosterEditorViewModel> {
+class ForumPosterEditor extends FormCard implements ViewModelListener<ForumPosterEditorViewModel> {
   private static final long serialVersionUID = -6069315084412575053L;
 
   private final ForumPosterEditorViewModel viewModel;
-  private final JButton viewPosts = new JButton("View thread");
-  private final JButton testForum = new JButton("Test Post");
-  private final JLabel helpMessage = new JLabel();
-  private final JButton helpButton =
-      new JButtonBuilder("Help")
-          .actionListener(
-              () ->
-                  JOptionPane.showMessageDialog(
-                      this, helpMessage, "Play By Forum Help", JOptionPane.INFORMATION_MESSAGE))
-          .toolTip("Click this button to show help text")
-          .build();
-  private final JComboBox<String> forums = new JComboBox<>();
-  private final JLabel signInStatus = new JLabel();
-  private final JLabel threadLabel = new JLabel("Game thread");
-  private final JRadioButton newThread = new JRadioButton("Start a new thread");
-  private final JRadioButton existingThread = new JRadioButton("Use an existing thread");
-  private final JPanel threadChoice =
-      new JPanelBuilder()
-          .boxLayoutHorizontal()
-          .add(newThread)
-          .addHorizontalStrut(12)
-          .add(existingThread)
-          .build();
-  private final JLabel titleLabel = new JLabel("Thread title");
-  private final JTextField titleField = new JTextField();
-  private final JLabel topicIdLabel = new JLabel("Thread address or number");
-  private final JTextField topicIdField = new JTextField();
+  private final ForumChoice forums;
+  private final FormRow forumRow;
+
+  /**
+   * The thread fields' width in columns: empty, a text field is only as wide as its border, and the
+   * column of cards takes the widest card's preferred width, which left no room beside the thread's
+   * buttons.
+   */
+  private static final int THREAD_FIELD_COLUMNS = 20;
+
+  private final JTextField titleField = new JTextField(THREAD_FIELD_COLUMNS);
+  private final FormRow newThreadRow;
+  private final JTextField topicIdField = new JTextField(THREAD_FIELD_COLUMNS);
   private final JButton chooseGameButton = new JButton("Choose game...");
-  private final JPanel threadActions =
-      new JPanelBuilder()
-          .boxLayoutHorizontal()
-          .add(chooseGameButton)
-          .addHorizontalStrut(4)
-          .add(viewPosts)
-          .build();
-  private final JLabel usernameLabel = new JLabel("Forum Username");
+  private final JButton viewPosts = new JButton("View thread");
+  private final JButton startNewThread = newLink("Start a new thread");
+  private final FormRow threadRow;
   private final JTextField usernameField = new JTextField();
-  private final JLabel passwordLabel = new JLabel("Forum Password");
   private final JPasswordField passwordField = new JPasswordField();
-  private final JLabel otpLabel = new JLabel("2FA OTP-Code (optional)");
   private final JTextField otpField = new JTextField();
   private final JCheckBox rememberPassword =
-      new JCheckBoxBuilder("Remember Password").bind(ClientSetting.rememberForumPassword).build();
-  private final JButton rememberPasswordHelpButton =
-      new JButtonBuilder("Help")
-          .actionListener(
-              button ->
-                  JOptionPane.showMessageDialog(
-                      button,
-                      HelpTexts.rememberPlayByForumPassword(),
-                      "Remember Password",
-                      JOptionPane.INFORMATION_MESSAGE))
-          .build();
-  private final JPanel rememberPasswordRow =
-      new JPanelBuilder()
-          .boxLayoutHorizontal()
-          .add(rememberPassword)
-          .add(rememberPasswordHelpButton)
-          .build();
-  private final List<JComponent> login =
-      List.of(
-          usernameLabel,
-          usernameField,
-          passwordLabel,
-          passwordField,
-          otpLabel,
-          otpField,
-          rememberPasswordRow,
-          testForum);
-  private final JCheckBox attachSaveGameToSummary = new JCheckBox("Attach save game to summary");
+      new JCheckBoxBuilder("Remember password").bind(ClientSetting.rememberForumPassword).build();
+  private final FormRow usernameRow =
+      new FormRow("Forum username", usernameField, "", "Enter your forum username");
+  private final FormRow passwordRow =
+      new FormRow("Forum password", passwordField, "", "Enter your forum password");
+  private final List<JComponent> login;
+  private final JCheckBox attachSaveGameToSummary = new JCheckBox("Attach the save game");
   private final JCheckBox alsoPostAfterCombatMove = new JCheckBox("Also post after combat move");
-  private final CollapsiblePanel moreOptions =
-      new CollapsiblePanel(
-          new JPanelBuilder()
-              .boxLayoutVertical()
-              .add(attachSaveGameToSummary)
-              .add(alsoPostAfterCombatMove)
-              .build(),
-          "More options",
-          collapsed -> {});
+  private final FormRow postsRow;
+  private final JButton testForum = new JButton("Test Post");
 
   /** The forum last asked whose its session is, so it is asked once per choice. */
   private String askedForum = "";
 
-  private int row;
-
   ForumPosterEditor(final ForumPosterEditorViewModel viewModel) {
-    super(new GridBagLayout());
+    super("Forum");
     this.viewModel = viewModel;
     viewModel.setView(this);
     // If password is already stored we already remember
@@ -143,102 +92,130 @@ class ForumPosterEditor extends JPanel implements ViewModelListener<ForumPosterE
     rememberPassword.addActionListener(
         e -> viewModel.setRememberPassword(rememberPassword.isSelected()));
 
-    viewModel.getForumSelectionOptions().forEach(forums::addItem);
-    forums.setSelectedItem(viewModel.getForumSelection());
-    // also fired when the view model's forum is shown: only the player's choice counts
-    forums.addActionListener(
-        e -> {
-          if (!viewModel.getForumSelection().equals(forums.getSelectedItem())) {
-            viewModel.setForumSelection((String) forums.getSelectedItem());
-            usernameField.setText(viewModel.getForumUsername());
-            passwordField.setText(viewModel.getForumPassword());
-            refresh();
-          }
-        });
-    addRow(new JLabel("Forum"), forums, helpButton);
-    signInStatus.setForeground(LookAndFeel.getSecondaryTextColor());
-    addRow(null, signInStatus, null);
+    forums = ForumChoice.newCompact(NodeBbForum.ALL, viewModel.getForum(), this::chooseForum);
+    final JButton howItWorks = newLink("How it works");
+    howItWorks.addActionListener(e -> HelpTexts.showPlayByForumHelp(this));
+    // the forum's own sign-in under the choice: the one line that tells it
+    forumRow =
+        new FormRow("Forum", withButtons(besideEachOther(forums), howItWorks), forums, "", "");
+    addRow(forumRow);
 
-    final ButtonGroup threadButtons = new ButtonGroup();
-    threadButtons.add(newThread);
-    threadButtons.add(existingThread);
-    newThread.addActionListener(e -> chooseThread(ThreadChoice.NEW));
-    existingThread.addActionListener(e -> chooseThread(ThreadChoice.EXISTING));
-    addRow(threadLabel, threadChoice, null);
     new DocumentListenerBuilder(
             () -> afterTyping(() -> viewModel.setNewThreadTitle(titleField.getText())))
         .attachTo(titleField);
-    addRow(titleLabel, titleField, null);
+    final JButton useExistingThread = newLink("Use an existing thread");
+    useExistingThread.addActionListener(e -> chooseThread(ThreadChoice.EXISTING));
+    newThreadRow =
+        new FormRow(
+            "Game thread",
+            withButtons(titleField, useExistingThread),
+            titleField,
+            "",
+            "Enter a title for the game's thread");
+    addRow(newThreadRow);
+
     new DocumentListenerBuilder(
             () -> afterTyping(() -> viewModel.setTopicId(topicIdField.getText())))
         .attachTo(topicIdField);
-    topicIdField.setToolTipText(
-        "Paste the thread's address from your browser, eg"
-            + " https://forums.triplea-game.org/topic/123/my-game, or type its number");
     viewPosts.addActionListener(e -> viewModel.viewForumButtonClicked());
     chooseGameButton.addActionListener(e -> chooseGame());
-    addRow(topicIdLabel, topicIdField, threadActions);
+    startNewThread.addActionListener(e -> chooseThread(ThreadChoice.NEW));
+    threadRow =
+        new FormRow(
+            "Game thread",
+            withButtons(topicIdField, chooseGameButton, viewPosts, startNewThread),
+            topicIdField,
+            "Paste the thread's address from your browser, or type its number",
+            "Paste the address of a thread on this forum, or type its number");
+    addRow(threadRow);
 
     new DocumentListenerBuilder(
             () -> afterTyping(() -> viewModel.setForumUsername(usernameField.getText().trim())))
         .attachTo(usernameField);
-    addRow(usernameLabel, usernameField, null);
+    addRow(usernameRow);
     new DocumentListenerBuilder(
             () -> afterTyping(() -> viewModel.setForumPassword(passwordField.getPassword())))
         .attachTo(passwordField);
-    addRow(passwordLabel, passwordField, null);
+    addRow(passwordRow);
     new DocumentListenerBuilder(() -> viewModel.setOtpCode(otpField.getText())).attachTo(otpField);
-    addRow(otpLabel, otpField, null);
+    final FormRow otpRow =
+        new FormRow("2FA code", otpField, "Only if your forum account asks for one");
+    addRow(otpRow);
     testForum.addActionListener(e -> viewModel.testPostButtonClicked());
-    addRow(null, rememberPasswordRow, testForum);
+    final FormRow rememberRow =
+        new FormRow(
+            "",
+            withButtons(
+                besideEachOther(
+                    rememberPassword,
+                    new HelpHint("Remember password", HelpTexts.rememberPlayByForumPassword())),
+                testForum),
+            "");
+    addRow(rememberRow);
+    login = List.of(usernameRow, passwordRow, otpRow, rememberRow);
 
     attachSaveGameToSummary.addActionListener(
         e -> viewModel.setAttachSaveGameToSummary(attachSaveGameToSummary.isSelected()));
     alsoPostAfterCombatMove.addActionListener(
         e -> viewModel.setAlsoPostAfterCombatMove(alsoPostAfterCombatMove.isSelected()));
-    moreOptions.setCollapsed(true);
-    add(
-        moreOptions,
-        new GridBagConstraintsBuilder(1, row)
-            .gridWidth(2)
-            .anchor(GridBagConstraintsAnchor.WEST)
-            .fill(GridBagConstraintsFill.HORIZONTAL)
-            .insets(6, 0, 0, 0)
-            .build());
+    postsRow =
+        new FormRow(
+            "Each post", besideEachOther(attachSaveGameToSummary, alsoPostAfterCombatMove), "");
+    addRow(postsRow);
     viewModelChanged(viewModel);
   }
 
+  /** A borderless button, eg to switch between a new and an existing thread. */
+  private static JButton newLink(final String text) {
+    final JButton link = new JButton(text);
+    LookAndFeel.setBorderlessButtonStyle(link);
+    return link;
+  }
+
   /**
-   * A row of the form: a label or none, the field, which takes the room left, and a button or none.
-   * A hidden row takes no room: nothing in it stays visible.
+   * The parts at their size side by side from the left, 12 px apart; the first lines up with the
+   * fields of the other rows.
    */
-  private void addRow(
-      @Nullable final JComponent label, final JComponent field, @Nullable final JComponent extra) {
-    if (label != null) {
-      add(
-          label,
-          new GridBagConstraintsBuilder(0, row)
+  private static JComponent besideEachOther(final JComponent... parts) {
+    final JPanel line = new JPanel(new GridBagLayout());
+    line.setOpaque(false);
+    for (int i = 0; i < parts.length; i++) {
+      line.add(
+          parts[i],
+          new GridBagConstraintsBuilder(i, 0)
               .anchor(GridBagConstraintsAnchor.WEST)
-              .insets(0, 0, 4, 8)
+              .insets(0, i == 0 ? 0 : 12, 0, 0)
               .build());
     }
-    add(
-        field,
-        new GridBagConstraintsBuilder(1, row)
-            .weightX(1.0)
-            .anchor(GridBagConstraintsAnchor.WEST)
-            .fill(GridBagConstraintsFill.HORIZONTAL)
-            .insets(0, 0, 4, 0)
-            .build());
-    if (extra != null) {
-      add(
-          extra,
-          new GridBagConstraintsBuilder(2, row)
-              .anchor(GridBagConstraintsAnchor.EAST)
-              .insets(0, 4, 4, 0)
-              .build());
+    // the room left stays empty, right of the parts
+    line.add(
+        Box.createHorizontalGlue(),
+        new GridBagConstraintsBuilder(parts.length, 0).weightX(1).build());
+    return line;
+  }
+
+  /** The field taking the room left, the buttons right of it. */
+  private static JComponent withButtons(final JComponent field, final JComponent... buttons) {
+    final JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+    right.setOpaque(false);
+    for (final JComponent button : buttons) {
+      right.add(button);
     }
-    row++;
+    final JPanel row = new JPanel(new BorderLayout(4, 0));
+    row.setOpaque(false);
+    row.add(field, BorderLayout.CENTER);
+    row.add(right, BorderLayout.EAST);
+    return row;
+  }
+
+  /** The player chose a forum: its login and thread show. */
+  private void chooseForum(final NodeBbForum forum) {
+    if (!viewModel.getForumSelection().equals(forum.name())) {
+      viewModel.setForumSelection(forum.name());
+      usernameField.setText(viewModel.getForumUsername());
+      passwordField.setText(viewModel.getForumPassword());
+      refresh();
+    }
   }
 
   private void chooseThread(final ThreadChoice choice) {
@@ -275,7 +252,7 @@ class ForumPosterEditor extends JPanel implements ViewModelListener<ForumPosterE
 
   @Override
   public void viewModelChanged(final ForumPosterEditorViewModel forumPosterEditorViewModel) {
-    forums.setSelectedItem(forumPosterEditorViewModel.getForumSelection());
+    forums.setChosen(forumPosterEditorViewModel.getForum());
     titleField.setText(forumPosterEditorViewModel.getNewThreadTitle());
     topicIdField.setText(forumPosterEditorViewModel.getTopicId());
     usernameField.setText(forumPosterEditorViewModel.getForumUsername());
@@ -295,23 +272,20 @@ class ForumPosterEditor extends JPanel implements ViewModelListener<ForumPosterE
     // with a token kept from before the turns go out too: to the thread the screen shows
     final boolean thread = viewModel.isSignedIn() || password || viewModel.hasKeptToken();
     final boolean newOne = viewModel.isNewThread();
-    signInStatus.setText(viewModel.getSignInText());
-    signInStatus.setToolTipText(viewModel.getSignInText());
-    helpMessage.setText(viewModel.getForumProviderHelpText());
-    threadLabel.setVisible(thread);
-    threadChoice.setVisible(thread);
-    newThread.setEnabled(viewModel.canStartThread());
-    newThread.setToolTipText(
-        viewModel.canStartThread()
-            ? "TripleA starts the thread in the forum's Play by Forum category when the game starts"
-            : "TripleA starts threads on forums.triplea-game.org only, once you are signed in");
-    newThread.setSelected(newOne);
-    existingThread.setSelected(!newOne);
-    titleLabel.setVisible(thread && newOne);
-    titleField.setVisible(thread && newOne);
-    topicIdLabel.setVisible(thread && !newOne);
-    topicIdField.setVisible(thread && !newOne);
-    threadActions.setVisible(thread && !newOne);
+    forumRow.setMessages(viewModel.getSignInText(), "");
+    forumRow.showValidity(VALID);
+    newThreadRow.setVisible(thread && newOne);
+    if (viewModel.canStartThread()) {
+      newThreadRow.setMessages(
+          "TripleA starts it in "
+              + viewModel.getForum().gameCategories().getFirst().label()
+              + " when the game starts",
+          "Enter a title for the game's thread");
+    }
+    newThreadRow.showValidity(viewModel.isNewThreadTitleValid() ? VALID : INVALID);
+    threadRow.setVisible(thread && !newOne);
+    threadRow.showValidity(viewModel.isTopicIdValid() ? VALID : INVALID);
+    startNewThread.setVisible(viewModel.canStartThread());
     // the forum shows its games only to a signed-in player; the state is known, so no slow read
     chooseGameButton.setEnabled(viewModel.isSignedIn());
     chooseGameButton.setToolTipText(
@@ -319,11 +293,9 @@ class ForumPosterEditor extends JPanel implements ViewModelListener<ForumPosterE
             ? "Your games and the forum's newest games: take one instead of pasting its address"
             : "Sign in on Multiplayer > Play by forum to choose from your games");
     login.forEach(component -> component.setVisible(password));
-    moreOptions.setVisible(thread);
-    SwingComponents.highlightLabelIfNotValid(viewModel.isNewThreadTitleValid(), titleLabel);
-    SwingComponents.highlightLabelIfNotValid(viewModel.isTopicIdValid(), topicIdLabel);
-    SwingComponents.highlightLabelIfNotValid(viewModel.isForumUsernameValid(), usernameLabel);
-    SwingComponents.highlightLabelIfNotValid(viewModel.isForumPasswordValid(), passwordLabel);
+    usernameRow.showValidity(viewModel.isForumUsernameValid() ? VALID : INVALID);
+    passwordRow.showValidity(viewModel.isForumPasswordValid() ? VALID : INVALID);
+    postsRow.setVisible(thread);
     viewPosts.setEnabled(viewModel.isViewForumPostButtonEnabled());
     testForum.setEnabled(viewModel.isTestForumPostButtonEnabled());
     if (!askedForum.equals(viewModel.getForumSelection())) {

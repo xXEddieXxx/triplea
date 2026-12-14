@@ -7,29 +7,28 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.ui.UiContext;
 import games.strategy.triplea.util.UnitCategory;
-import games.strategy.ui.ScrollableTextField;
-import java.awt.GridBagConstraints;
+import java.awt.BorderLayout;
 import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import org.triplea.java.collections.IntegerMap;
 
-/** Panel showing a unit image. */
+/** Panel showing a unit image and a compact spinner for the number of such units. */
 public class UnitPanel extends JPanel {
   private static final long serialVersionUID = 1509643150038705671L;
   private final UnitCategory category;
-  private final ScrollableTextField textField;
+  private final JSpinner countSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 512, 1));
   private final List<Runnable> listeners = new ArrayList<>();
 
   UnitPanel(
       final UiContext uiContext, final UnitCategory category, final IntegerMap<UnitType> costs) {
     this.category = category;
-    textField = new ScrollableTextField(0, 512);
-    textField.setShowMaxAndMin(false);
-    textField.addChangeListener(field -> notifyListeners());
+    ((JSpinner.DefaultEditor) countSpinner.getEditor()).getTextField().setColumns(3);
+    countSpinner.addChangeListener(e -> notifyListeners());
 
     final String toolTipText =
         "<html>"
@@ -40,43 +39,19 @@ public class UnitPanel extends JPanel {
             + uiContext.getTooltipProperties().getTooltip(category.getType(), category.getOwner())
             + "</html>";
     setCount(category.getUnits().size());
-    setLayout(new GridBagLayout());
+    setLayout(new BorderLayout(6, 0));
 
     final JLabel label = new JLabel(uiContext.getUnitImageFactory().getIcon(ImageKey.of(category)));
     label.setToolTipText(toolTipText);
-    add(
-        label,
-        new GridBagConstraints(
-            0,
-            0,
-            1,
-            1,
-            0,
-            0,
-            GridBagConstraints.EAST,
-            GridBagConstraints.NONE,
-            new Insets(0, 0, 0, 10),
-            0,
-            0));
-    add(
-        textField,
-        new GridBagConstraints(
-            1,
-            0,
-            1,
-            1,
-            0,
-            0,
-            GridBagConstraints.EAST,
-            GridBagConstraints.NONE,
-            new Insets(0, 0, 0, 0),
-            0,
-            0));
+    add(label, BorderLayout.WEST);
+    // the spinner keeps its own height, centered next to the (taller) unit image
+    final JPanel spinnerCell = new JPanel(new GridBagLayout());
+    spinnerCell.add(countSpinner);
+    add(spinnerCell, BorderLayout.CENTER);
   }
 
   List<Unit> getUnits() {
-    final List<Unit> units =
-        category.getType().createTemp(textField.getValue(), category.getOwner());
+    final List<Unit> units = category.getType().createTemp(getCount(), category.getOwner());
     if (!units.isEmpty()) {
       // creating the unit just makes it, we want to make sure it is damaged if the category says it
       // is damaged
@@ -101,11 +76,11 @@ public class UnitPanel extends JPanel {
   }
 
   void setCount(final int value) {
-    textField.setValue(value);
+    countSpinner.setValue(value);
   }
 
   int getCount() {
-    return textField.getValue();
+    return (Integer) countSpinner.getValue();
   }
 
   void addChangeListener(final Runnable listener) {

@@ -73,8 +73,9 @@ public final class MapPreviewBox extends JComponent {
               box);
       g.drawImage(picture.get().getImage(), drawn.x, drawn.y, drawn.width, drawn.height, null);
     } else if (!url.isEmpty() && !previews.hasFailed(url)) {
-      // loads once; later paints while it loads only wait for it
-      previews.load(url, arrived -> arrived.ifPresent(icon -> loaded.run()));
+      // loads once; later paints while it loads only wait for it; a failure repaints too, so a
+      // painter that shows something else for a missing picture gets to show it
+      previews.load(url, arrived -> loaded.run());
     }
     g.dispose();
   }

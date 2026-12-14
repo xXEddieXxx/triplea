@@ -5,8 +5,11 @@ import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.startup.ui.ForumBrowserLogin.SignedIn;
 import games.strategy.engine.framework.startup.ui.LineIcon.Kind;
 import games.strategy.engine.framework.startup.ui.panels.main.HeadedServerSetupModel;
+import games.strategy.engine.framework.startup.ui.posted.game.HelpTexts;
+import games.strategy.engine.framework.startup.ui.posted.game.pbf.ForumChoice;
 import games.strategy.engine.posted.game.pbf.ForumPostsSeen;
-import games.strategy.engine.posted.game.pbf.NodeBbForumPoster;
+import games.strategy.engine.posted.game.pbf.NodeBbForum;
+import games.strategy.engine.posted.game.pbf.NodeBbForum.Category;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.GameThread;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.Player;
@@ -14,7 +17,6 @@ import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.SaveGame;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.ThreadPage;
 import games.strategy.engine.posted.game.pbf.NodeBbGameThreads.ThreadPost;
 import games.strategy.engine.posted.game.pbf.OldForumGames;
-import games.strategy.triplea.UrlConstants;
 import games.strategy.triplea.settings.ClientSetting;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -56,7 +58,6 @@ import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -84,22 +85,24 @@ import org.triplea.swing.WrapLayout;
 import org.triplea.swing.WrappingText;
 
 /**
- * Play by forum as a page of the main menu, kept to what matters. Signed out, one card: sign in on
- * the forum's own page, in a browser window of TripleA ({@link ForumBrowserLogin}). Signed in, a
- * slim bar (My games and Browse games on the left; forum, player and New game on the right) over
- * the games as a list and the chosen game's posts. My games are the threads the player started or
- * posted in, marked "YOUR TURN" where another player posted last, those first, and the games of
- * others the player watches, marked "WATCHING", those last, with filters for them; Browse games are
- * the newest of the forum's Play by Forum category. A search above the list narrows it by title.
- * Each post is a card with its author's avatar in the forum's colors, the player's own marked in
- * the highlight color of the TripleA themes, its text as the forum formats it ({@link ForumPost}).
- * A save game in a post opens with one click, locally: in the player's own games to play on, in the
- * others' to view only ({@link HeadedServerSetupModel#viewSavedGame}); Join game opens the newest
- * save of a game of others to play on, where the player chooses the nations. My games can move to
- * Old games, eg finished ones, on this computer only ({@link OldForumGames}). The page writes to
- * the forum only when the player says so: an answer, written below the posts of any game in a
- * {@link ForumMessageEditor}, eg a request to join where the newest posts hold no save, and Watch,
- * which follows a game.
+ * Play by forum as a page of the main menu, kept to what matters. At the top the forums as cards
+ * ({@link ForumChoice}), each with whether the player is signed in there. Signed out, one card:
+ * sign in on the forum's own page, in a browser window of TripleA ({@link ForumBrowserLogin}).
+ * Signed in, a slim bar (My games and Browse games on the left; How it works, player and New game
+ * on the right) over the games as a list and the chosen game's posts. My games are the threads the
+ * player started or posted in, marked "YOUR TURN" where another player posted last, those first,
+ * and the games of others the player watches, marked "WATCHING", those last, with filters for them;
+ * Browse games are the newest of a game category of the forum, chosen above the list where the
+ * forum has several (axisandallies.org). A search above the list narrows it by title, the last
+ * poster or the last turn. Each post is a card with its author's avatar in the forum's colors, the
+ * player's own marked in the highlight color of the TripleA themes, its text as the forum formats
+ * it ({@link ForumPost}). A save game in a post opens with one click, locally: in the player's own
+ * games to play on, in the others' to view only ({@link HeadedServerSetupModel#viewSavedGame});
+ * Join game opens the newest save of a game of others to play on, where the player chooses the
+ * nations. My games can move to Old games, eg finished ones, on this computer only ({@link
+ * OldForumGames}). The page writes to the forum only when the player says so: an answer, written
+ * below the posts of any game in a {@link ForumMessageEditor}, eg a request to join where the
+ * newest posts hold no save, and Watch, which follows a game.
  */
 @Slf4j
 final class ForumGamesPanel extends JPanel {
@@ -152,33 +155,6 @@ final class ForumGamesPanel extends JPanel {
   /** Runs the forum's requests, which may take seconds, off the EDT. */
   private static final ExecutorService BACKGROUND = Executors.newVirtualThreadPerTaskExecutor();
 
-  /**
-   * A forum to play on: its name, address and Play by Forum category (0 when unknown, then there is
-   * nothing to browse), and the setting that keeps the player's browser session there, encrypted.
-   * Whose session it is the forum tells each time the page opens.
-   */
-  record Forum(String name, String url, int playByForumCategory, ClientSetting<char[]> session) {
-    /** The name the forum choice shows. */
-    @Override
-    public String toString() {
-      return name;
-    }
-  }
-
-  /** The forums of play by forum, as on its setup screen. */
-  static final List<Forum> FORUMS =
-      List.of(
-          new Forum(
-              NodeBbForumPoster.TRIPLEA_FORUM_DISPLAY_NAME,
-              UrlConstants.TRIPLEA_FORUM,
-              NodeBbGameThreads.TRIPLEA_PLAY_BY_FORUM_CATEGORY,
-              ClientSetting.tripleaForumSession),
-          new Forum(
-              NodeBbForumPoster.AXIS_AND_ALLIES_ORG_DISPLAY_NAME,
-              UrlConstants.AXIS_AND_ALLIES_FORUM,
-              0,
-              ClientSetting.aaForumSession));
-
   /** Opens a forum's login page and hands the sign-in on; {@link ForumBrowserLogin} in the game. */
   @FunctionalInterface
   interface SignInPage {
@@ -205,7 +181,7 @@ final class ForumGamesPanel extends JPanel {
 
   private final transient HeadedServerSetupModel model;
   private final transient SignInPage signInPage;
-  private final JComboBox<Forum> forumChoice;
+  private final ForumChoice forumChoice;
   private final JToggleButton mine = newTab("My games");
   private final JToggleButton browse = newTab("Browse games");
   private final JLabel player = new JLabel();
@@ -238,6 +214,14 @@ final class ForumGamesPanel extends JPanel {
   private final JToggleButton waiting = newFilter("Waiting");
   private final JToggleButton watchedGames = newFilter("Watching");
   private final JToggleButton oldGames = newFilter("Old games");
+
+  /** Browse games: the forum's game categories to choose from, shown when it has several. */
+  private final JPanel categoryFilters =
+      new JPanel(new WrapLayout(FlowLayout.LEFT, MenuSpacing.XS, MenuSpacing.XS));
+
+  /** The game category Browse games reads; the forum's usual one first. */
+  private transient Category browseCategory;
+
   // five filters may not fit one row of the list, eg with large text: a second row shows then
   private final JPanel turnFilters =
       new JPanel(new WrapLayout(FlowLayout.LEFT, MenuSpacing.XS, MenuSpacing.XS));
@@ -276,7 +260,7 @@ final class ForumGamesPanel extends JPanel {
   /** The game a post is being sent to, until the forum answered. */
   private transient @Nullable GameThread sendingTo;
 
-  private transient Forum forum;
+  private transient NodeBbForum forum;
 
   /** The player the forum's session is for, once the forum told; none while signed out. */
   private transient @Nullable Player signedIn;
@@ -285,7 +269,7 @@ final class ForumGamesPanel extends JPanel {
    * The sessions kept in the settings, by forum: read once, as each read decrypts the setting, and
    * kept in step with signing in and out.
    */
-  private final transient Map<Forum, Optional<String>> sessions = new HashMap<>();
+  private final transient Map<NodeBbForum, Optional<String>> sessions = new HashMap<>();
 
   /** While a login window is open, a second one would take the first one's cookie away. */
   private boolean signInOpen;
@@ -305,11 +289,13 @@ final class ForumGamesPanel extends JPanel {
 
   /**
    * @param model opens a downloaded save game and the setup of a new game
-   * @param forums the forums to choose from, eg {@link #FORUMS}
+   * @param forums the forums to choose from, eg {@link NodeBbForum#ALL}
    * @param signInPage opens a forum's login page, eg {@link ForumBrowserLogin#signIn}
    */
   ForumGamesPanel(
-      final HeadedServerSetupModel model, final List<Forum> forums, final SignInPage signInPage) {
+      final HeadedServerSetupModel model,
+      final List<NodeBbForum> forums,
+      final SignInPage signInPage) {
     super(new BorderLayout(0, MenuSpacing.M));
     this.model = model;
     this.signInPage = signInPage;
@@ -320,10 +306,14 @@ final class ForumGamesPanel extends JPanel {
             .filter(candidate -> sessionOf(candidate).isPresent())
             .findFirst()
             .orElse(forums.getFirst());
-    forumChoice = new JComboBox<>(forums.toArray(Forum[]::new));
-    forumChoice.setSelectedItem(forum);
-    forumChoice.addActionListener(e -> chooseForum((Forum) forumChoice.getSelectedItem()));
-    add(newTopBar(), BorderLayout.NORTH);
+    browseCategory = forum.gameCategories().getFirst();
+    forumChoice = new ForumChoice(forums, forum, this::chooseForum);
+    forums.forEach(this::showSignInState);
+    final JPanel top = new JPanel(new BorderLayout(0, MenuSpacing.M));
+    top.setOpaque(false);
+    top.add(forumChoice, BorderLayout.NORTH);
+    top.add(newTopBar(), BorderLayout.SOUTH);
+    add(top, BorderLayout.NORTH);
     initEditingNote();
     content.setOpaque(false);
     content.add(newSignInCard(), SIGNED_OUT);
@@ -358,19 +348,30 @@ final class ForumGamesPanel extends JPanel {
     return text;
   }
 
-  private Optional<String> sessionOf(final Forum forum) {
-    return sessions.computeIfAbsent(
-        forum,
-        unread ->
-            unread.session().getValue().filter(value -> value.length > 0).map(String::valueOf));
+  private Optional<String> sessionOf(final NodeBbForum forum) {
+    return sessions.computeIfAbsent(forum, NodeBbForum::keptSession);
   }
 
-  private void chooseForum(final Forum chosen) {
+  /** Shows on the forum's card whether the player is signed in there, and as whom once known. */
+  private void showSignInState(final NodeBbForum shown) {
+    final String status;
+    if (sessionOf(shown).isEmpty()) {
+      status = "Not signed in";
+    } else if (shown.equals(forum) && signedIn != null) {
+      status = "Signed in as " + signedIn.username();
+    } else {
+      status = "Signed in";
+    }
+    forumChoice.setStatus(shown, status);
+  }
+
+  private void chooseForum(final NodeBbForum chosen) {
     if (!chosen.equals(forum)) {
       // the draft's key holds the forum it was written for
       keepDraft();
       shownThread = null;
       forum = chosen;
+      browseCategory = chosen.gameCategories().getFirst();
       // the other forum's thread numbers are others
       ownGames = Set.of();
       view = View.MINE;
@@ -391,7 +392,7 @@ final class ForumGamesPanel extends JPanel {
     }
   }
 
-  /** My games and Browse games on the left; the forum, the player and New game on the right. */
+  /** My games and Browse games on the left; How it works, the player and New game on the right. */
   private JComponent newTopBar() {
     final ButtonGroup tabs = new ButtonGroup();
     tabs.add(mine);
@@ -402,7 +403,9 @@ final class ForumGamesPanel extends JPanel {
     left.setOpaque(false);
     left.add(mine);
     left.add(browse);
-    LookAndFeel.setSmallStyle(forumChoice);
+    final JButton help = new JButton("How it works");
+    LookAndFeel.setBorderlessButtonStyle(help);
+    help.addActionListener(e -> HelpTexts.showPlayByForumHelp(this));
     player.setForeground(LookAndFeel.getSecondaryTextColor());
     player.putClientProperty("html.disable", Boolean.TRUE);
     LookAndFeel.setBorderlessButtonStyle(signOut);
@@ -413,7 +416,7 @@ final class ForumGamesPanel extends JPanel {
     newGame.addActionListener(e -> model.showPbf());
     final JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, MenuSpacing.S, 0));
     right.setOpaque(false);
-    right.add(forumChoice);
+    right.add(help);
     right.add(player);
     right.add(signOut);
     right.add(newGame);
@@ -515,12 +518,42 @@ final class ForumGamesPanel extends JPanel {
     watchedGames.setToolTipText("Games of others you watch");
     oldGames.setToolTipText("Games you moved here, eg finished ones; the forum keeps them");
     turnFilters.setOpaque(false);
+    categoryFilters.setOpaque(false);
+    categoryFilters.setVisible(false);
     final JPanel tools = new JPanel(new BorderLayout(0, MenuSpacing.XS));
     tools.setOpaque(false);
     tools.setBorder(BorderFactory.createEmptyBorder(0, 0, MenuSpacing.S, 0));
     tools.add(search, BorderLayout.NORTH);
-    tools.add(turnFilters, BorderLayout.SOUTH);
+    tools.add(turnFilters, BorderLayout.CENTER);
+    tools.add(categoryFilters, BorderLayout.SOUTH);
     return tools;
+  }
+
+  /**
+   * In Browse games a filter per game category of the forum, eg League on axisandallies.org; none
+   * for a forum of one category.
+   */
+  private void showCategoryFilters() {
+    categoryFilters.removeAll();
+    final List<Category> categories = forum.gameCategories();
+    // filters only where there is a choice, eg the four game categories of AxisAndAllies.org
+    categoryFilters.setVisible(view == View.BROWSE && categories.size() >= 2);
+    final ButtonGroup group = new ButtonGroup();
+    for (final Category category : categories) {
+      final JToggleButton filter = newFilter(category.label());
+      filter.setSelected(category.equals(browseCategory));
+      filter.addActionListener(
+          e -> {
+            if (!category.equals(browseCategory) && signedIn != null) {
+              browseCategory = category;
+              showNoThread();
+              loadThreads(signedIn);
+            }
+          });
+      group.add(filter);
+      categoryFilters.add(filter);
+    }
+    categoryFilters.revalidate();
   }
 
   private static JToggleButton newFilter(final String text) {
@@ -565,7 +598,13 @@ final class ForumGamesPanel extends JPanel {
     final Set<String> old = OldForumGames.keys();
     threadsModel.clear();
     loaded.stream()
-        .filter(game -> wanted.isEmpty() || game.title().toLowerCase(Locale.ROOT).contains(wanted))
+        // as TripleA Mobile: by title, who posted last or the last turn, eg "Germans"
+        .filter(
+            game ->
+                wanted.isEmpty()
+                    || String.join("\n", game.title(), game.lastPosterSlug(), game.lastTurn())
+                        .toLowerCase(Locale.ROOT)
+                        .contains(wanted))
         // the player's old games only under Old games; Browse games shows every game
         .filter(game -> view != View.MINE || oldGames.isSelected() == old.contains(keyOf(game)))
         .filter(
@@ -582,11 +621,8 @@ final class ForumGamesPanel extends JPanel {
       showListMessage(
           loaded.isEmpty()
               ? (view == View.MINE
-                  ? "No games yet. Start one with New game"
-                      + (forum.playByForumCategory() > 0
-                          ? ", or watch others under Browse games."
-                          : ".")
-                  : "No games in the forum's Play by Forum category.")
+                  ? "No games yet. Start one with New game, or watch others under Browse games."
+                  : "No games in the forum's category " + browseCategory.label() + ".")
               : "No game matches the search or the filter.");
       return;
     }
@@ -629,7 +665,7 @@ final class ForumGamesPanel extends JPanel {
    * session runs out; then reads the games.
    */
   void refresh() {
-    final Forum asked = forum;
+    final NodeBbForum asked = forum;
     // a game of the forum shown before is not this forum's
     showNoThread();
     final Optional<String> session = sessionOf(asked);
@@ -671,18 +707,19 @@ final class ForumGamesPanel extends JPanel {
         });
   }
 
-  private void forgetSession(final Forum signedOutOf) {
+  private void forgetSession(final NodeBbForum signedOutOf) {
     signedOutOf.session().setValueAndFlush(null);
     sessions.put(signedOutOf, Optional.empty());
+    showSignInState(signedOutOf);
   }
 
   /** Signed in as the player, or with the player not yet known while the forum is asked. */
   private void showSignedIn(final @Nullable Player who) {
     signedIn = who;
+    showSignInState(forum);
     player.setText(who == null ? "" : who.username());
     mine.setVisible(true);
     browse.setVisible(true);
-    browse.setEnabled(forum.playByForumCategory() > 0);
     player.setVisible(true);
     signOut.setVisible(true);
     newGame.setVisible(true);
@@ -697,6 +734,7 @@ final class ForumGamesPanel extends JPanel {
     reading = false;
     readError = null;
     signedIn = null;
+    showSignInState(forum);
     loaded = List.of();
     ownGames = Set.of();
     threadsModel.clear();
@@ -715,7 +753,7 @@ final class ForumGamesPanel extends JPanel {
 
   /** Opens the forum's login page; once the player signed in there, keeps the session. */
   private void signIn() {
-    final Forum chosen = forum;
+    final NodeBbForum chosen = forum;
     signInOpen = true;
     signIn.setEnabled(false);
     signInStatus.setText("Sign in in the window that opens.");
@@ -742,7 +780,7 @@ final class ForumGamesPanel extends JPanel {
   }
 
   /** Keeps the session in the forum's setting, encrypted; the forum told whose it is. */
-  private void keep(final Forum signedInto, final SignedIn done) {
+  private void keep(final NodeBbForum signedInto, final SignedIn done) {
     keepSession(signedInto, done.session());
     if (signedInto.equals(forum)) {
       view = View.MINE;
@@ -754,9 +792,10 @@ final class ForumGamesPanel extends JPanel {
     }
   }
 
-  private void keepSession(final Forum signedInto, final String session) {
+  private void keepSession(final NodeBbForum signedInto, final String session) {
     signedInto.session().setValueAndFlush(session.toCharArray());
     sessions.put(signedInto, Optional.of(session));
+    showSignInState(signedInto);
   }
 
   /**
@@ -775,6 +814,7 @@ final class ForumGamesPanel extends JPanel {
     browse.setSelected(shown == View.BROWSE);
     // whose move it is the forum tells only of the player's own games
     turnFilters.setVisible(shown == View.MINE);
+    showCategoryFilters();
     allGames.setSelected(true);
     showNoThread();
     if (signedIn == null) {
@@ -787,10 +827,8 @@ final class ForumGamesPanel extends JPanel {
   /** Reads with the browser session if there is one, else as a guest. */
   private NodeBbGameThreads newReader() {
     return sessionOf(forum)
-        .map(
-            session ->
-                NodeBbGameThreads.withSession(forum.url(), forum.playByForumCategory(), session))
-        .orElseGet(() -> NodeBbGameThreads.asGuest(forum.url(), forum.playByForumCategory()));
+        .map(session -> NodeBbGameThreads.withSession(forum, session))
+        .orElseGet(() -> NodeBbGameThreads.asGuest(forum));
   }
 
   private void loadThreads(final Player who) {
@@ -803,8 +841,9 @@ final class ForumGamesPanel extends JPanel {
     showListMessage("Reading the games...");
     // made here: the forum and its session are read on the EDT, where the player changes them
     final NodeBbGameThreads reader = newReader();
+    final Category category = browseCategory;
     inBackground(
-        () -> shown == View.MINE ? reader.threadsOf(who) : reader.browse(),
+        () -> shown == View.MINE ? reader.threadsOf(who) : reader.browse(category),
         found -> {
           if (request == threadsRequest) {
             reading = false;

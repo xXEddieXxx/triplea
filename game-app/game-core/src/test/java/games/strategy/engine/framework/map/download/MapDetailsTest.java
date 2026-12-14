@@ -18,6 +18,18 @@ final class MapDetailsTest {
   private static final Instant OLDER = Instant.parse("2024-03-03T10:00:00Z");
   private static final Instant NEWER = Instant.parse("2025-06-09T10:00:00Z");
 
+  @DisplayName("Pictures of a description with a path load from the folder of the map's preview")
+  @Test
+  void descriptionPicturesLoadFromTheMapsFolder() {
+    final String preview =
+        "https://raw.githubusercontent.com/triplea-maps/11_rings_of_power/master/preview.png";
+
+    assertThat(MapDetails.folderOf(preview).map(Object::toString))
+        .as("<img src=\"preview.png\"> of 11 Rings of Power had no address to load from")
+        .contains("https://raw.githubusercontent.com/triplea-maps/11_rings_of_power/master/");
+    assertThat(MapDetails.folderOf("")).as("no preview, no folder").isEmpty();
+  }
+
   @DisplayName("The details of an outdated map compare the installed and the newest version")
   @Test
   void outdatedMapComparesVersions() {

@@ -21,6 +21,7 @@ import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MustMoveWithDetails;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.AbstractMovePanel;
 import games.strategy.triplea.ui.DefaultMapSelectionListener;
 import games.strategy.triplea.ui.MouseDetails;
@@ -74,7 +75,6 @@ import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.CollapsiblePanel;
 import org.triplea.swing.JLabelBuilder;
 import org.triplea.swing.jpanel.JPanelBuilder;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 
 /** The action panel displayed during the combat and non-combat move actions. */
@@ -1564,15 +1564,20 @@ public class MovePanel extends AbstractMovePanel {
 
   private void registerKeyBindings(final JFrame frame) {
     SwingKeyBinding.addKeyBinding(
-        frame, KeyCode.S, unitScrollerAction(unitScroller::skipCurrentUnits));
-    SwingKeyBinding.addKeyBinding(
-        frame, KeyCode.PERIOD, unitScrollerAction(unitScroller::centerOnNextMovableUnit));
-    SwingKeyBinding.addKeyBinding(
-        frame, KeyCode.COMMA, unitScrollerAction(unitScroller::centerOnPreviousMovableUnit));
-    SwingKeyBinding.addKeyBinding(frame, KeyCode.F, this::highlightMovableUnits);
+        frame, Hotkey.SKIP_UNITS.getKey(), unitScrollerAction(unitScroller::skipCurrentUnits));
     SwingKeyBinding.addKeyBinding(
         frame,
-        KeyCode.U,
+        Hotkey.NEXT_UNITS.getKey(),
+        unitScrollerAction(unitScroller::centerOnNextMovableUnit));
+    SwingKeyBinding.addKeyBinding(
+        frame,
+        Hotkey.PREVIOUS_UNITS.getKey(),
+        unitScrollerAction(unitScroller::centerOnPreviousMovableUnit));
+    SwingKeyBinding.addKeyBinding(
+        frame, Hotkey.HIGHLIGHT_MOVABLE.getKey(), this::highlightMovableUnits);
+    SwingKeyBinding.addKeyBinding(
+        frame,
+        Hotkey.UNDO_MOVES.getKey(),
         unitScrollerAction(() -> undoableMovesPanel.undoMoves(getMap().getHighlightedUnits())));
   }
 

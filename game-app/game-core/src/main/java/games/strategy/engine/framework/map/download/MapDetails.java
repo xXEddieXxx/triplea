@@ -1,5 +1,6 @@
 package games.strategy.engine.framework.map.download;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.map.download.MapRow.Actions;
 import games.strategy.engine.framework.map.download.MapTagFilter.Tag;
@@ -11,9 +12,13 @@ import java.awt.GridBagLayout;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.io.Serial;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
@@ -26,6 +31,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.UIManager;
+import javax.swing.text.html.HTMLDocument;
 import org.triplea.http.client.lobby.maps.listing.MapDownloadItem;
 import org.triplea.swing.JEditorPaneWithClickableLinks;
 import org.triplea.swing.JLabelBuilder;
@@ -173,7 +179,7 @@ final class MapDetails extends JPanel {
             ? new JLabelBuilder("This map has no description.")
                 .foregroundColor(LookAndFeel.getSecondaryTextColor())
                 .build()
-            : newDescription(html),
+            : newDescription(html, map.getMapDownloadItem().getPreviewImageUrl()),
         BorderLayout.CENTER);
     aboutScroll.getVerticalScrollBar().setValue(0);
   }
@@ -249,15 +255,39 @@ final class MapDetails extends JPanel {
     };
   }
 
-  /** The full description, which is HTML, in the normal text size; its links open the browser. */
-  private static JEditorPane newDescription(final String html) {
-    final JEditorPane description = new JEditorPaneWithClickableLinks(html);
+  /**
+   * The full description, which is HTML, in the normal text size; its links open the browser. Its
+   * pictures with a path of the map's repository, eg {@code <img src="preview.png">}, load from
+   * where the map's preview is, the map's folder of the repository.
+   */
+  private static JEditorPane newDescription(final String html, final String previewImageUrl) {
+    final JEditorPane description = new JEditorPaneWithClickableLinks("");
+    folderOf(previewImageUrl)
+        .ifPresent(folder -> ((HTMLDocument) description.getDocument()).setBase(folder));
+    description.setText(html);
     // the text of the app instead of the small default font of HTML
     description.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
     description.setFont(UIManager.getFont("Label.font"));
     description.setBorder(BorderFactory.createEmptyBorder());
     description.setCaretPosition(0);
     return description;
+  }
+
+  /** The folder of a picture's address, eg the map's in the repository; empty if not an address. */
+  @VisibleForTesting
+  static Optional<URL> folderOf(final String pictureAddress) {
+    // the picture's own address, not GitHub's page of it
+    final String pictureUrl = MapPreviews.rawPictureUrl(pictureAddress);
+    final int lastSlash = pictureUrl.lastIndexOf('/');
+    if (lastSlash < 0) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(URI.create(pictureUrl.substring(0, lastSlash + 1)).toURL());
+    } catch (final IllegalArgumentException | MalformedURLException e) {
+      // eg no address at all: the description's pictures with paths then do not show, as before
+      return Optional.empty();
+    }
   }
 
   /** Shows the progress of the shown map's download on its preview and in its status. */

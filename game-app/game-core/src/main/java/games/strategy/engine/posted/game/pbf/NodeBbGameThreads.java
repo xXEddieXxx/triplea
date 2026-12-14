@@ -6,9 +6,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import games.strategy.engine.framework.system.HttpProxy;
+import games.strategy.engine.posted.game.pbf.NodeBbForum.BotProtection;
+import games.strategy.engine.posted.game.pbf.NodeBbForum.Category;
 import games.strategy.engine.posted.game.pbf.NodeBbHttpClients.Builder;
-import games.strategy.triplea.UrlConstants;
-import games.strategy.triplea.settings.ClientSetting;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serial;
@@ -59,7 +59,9 @@ import org.apache.http.util.EntityUtils;
  * picture for one ({@link #uploadPicture}), a new game thread ({@link #startThread}) and following
  * a game ({@link #watch}). Requests go to the forum alone and follow no redirects; with the
  * player's browser session the forum also shows what its guests cannot see, as the Play by Forum
- * category of forums.triplea-game.org. Blocks: call it off the EDT.
+ * category of forums.triplea-game.org. A forum is one of {@link NodeBbForum}, with its game
+ * categories, eg the four of axisandallies.org, and the cookies it asks for. Blocks: call it off
+ * the EDT.
  */
 @Slf4j
 public final class NodeBbGameThreads {
@@ -86,8 +88,17 @@ public final class NodeBbGameThreads {
   private static final Pattern PLAY_BY_FORUM_NAME =
       Pattern.compile("play\\W*by\\W*forum|\\bpbf\\b", Pattern.CASE_INSENSITIVE);
 
+  /** Pages of a game category read to browse it: enough to find games a few weeks old. */
+  private static final int BROWSE_PAGES = 3;
+
   private final URI forum;
   private final int playByForumCategory;
+
+  /** The forum's name for "last answered first" in a category, eg "recently_replied". */
+  private final String recentlyRepliedSort;
+
+  /** The categories games are played in, the usual one first; none when not known. */
+  private final List<Category> gameCategories;
 
   /** How the requests sign in: as a guest or with the player's browser session. */
   private final UnaryOperator<Builder> login;
@@ -167,31 +178,58 @@ public final class NodeBbGameThreads {
   }
 
   private NodeBbGameThreads(
-      final String forumUrl, final int playByForumCategory, final UnaryOperator<Builder> login) {
+      final String forumUrl,
+      final int playByForumCategory,
+      final String recentlyRepliedSort,
+      final List<Category> gameCategories,
+      final UnaryOperator<Builder> login) {
     this.forum = URI.create(forumUrl.endsWith("/") ? forumUrl : forumUrl + "/");
     this.playByForumCategory = playByForumCategory;
+    this.recentlyRepliedSort = recentlyRepliedSort;
+    this.gameCategories = gameCategories;
     this.login = login;
   }
 
-  /**
-   * Reads as a guest, who sees no hidden categories.
-   *
-   * @param forumUrl the forum, eg "https://forums.triplea-game.org/"
-   * @param playByForumCategory the forum's Play by Forum category, eg {@link
-   *     #TRIPLEA_PLAY_BY_FORUM_CATEGORY}; 0 when none is known
-   */
-  public static NodeBbGameThreads asGuest(final String forumUrl, final int playByForumCategory) {
-    return new NodeBbGameThreads(forumUrl, playByForumCategory, UnaryOperator.identity());
+  /** Reads the forum as a guest, who sees no hidden categories. */
+  public static NodeBbGameThreads asGuest(final NodeBbForum site) {
+    return of(site, UnaryOperator.identity());
   }
 
   /**
-   * Reads as the player signed in to the forum in the browser, with the value of the browser's
+   * Reads the forum as the player signed in to it in the browser, with the value of the browser's
    * "express.sid" cookie; it lasts as long as that browser session.
    */
-  public static NodeBbGameThreads withSession(
-      final String forumUrl, final int playByForumCategory, final String session) {
+  public static NodeBbGameThreads withSession(final NodeBbForum site, final String session) {
+    return of(site, builder -> builder.sessionCookie(session));
+  }
+
+  private static NodeBbGameThreads of(final NodeBbForum site, final UnaryOperator<Builder> login) {
     return new NodeBbGameThreads(
-        forumUrl, playByForumCategory, builder -> builder.sessionCookie(session));
+        site.url(),
+        site.playByForumCategory(),
+        site.recentlyRepliedSort(),
+        site.gameCategories(),
+        builder -> login.apply(builder).botProtection(site.botProtection()));
+  }
+
+  /**
+   * Reads as the player signed in to the forum in the browser, as {@link #withSession(NodeBbForum,
+   * String)}, by the forum's address, eg to post to a thread or ask whose a session is. It knows no
+   * game category: it has none to browse or start a game in, and {@link #threadsOf} counts a thread
+   * as a game by its posts or by a category named Play by Forum only. A known forum's address still
+   * gets that forum's sort and proof-of-life cookie.
+   *
+   * @param forumUrl the forum, eg "https://forums.triplea-game.org/"
+   */
+  public static NodeBbGameThreads withSession(final String forumUrl, final String session) {
+    final Optional<NodeBbForum> known = NodeBbForum.ofUrl(forumUrl);
+    final BotProtection botProtection = NodeBbHttpClients.botProtectionAt(forumUrl);
+    return new NodeBbGameThreads(
+        forumUrl,
+        0,
+        known.map(NodeBbForum::recentlyRepliedSort).orElse("recently_replied"),
+        List.of(),
+        builder -> builder.sessionCookie(session).botProtection(botProtection));
   }
 
   /**
@@ -201,27 +239,13 @@ public final class NodeBbGameThreads {
    * email and while the player is signed out there.
    */
   public static Optional<NodeBbGameThreads> withSessionOf(final String forumName) {
-    if (!NodeBbForumPoster.availablePosters().contains(forumName)) {
-      return Optional.empty();
-    }
-    final boolean triplea = forumName.equals(NodeBbForumPoster.TRIPLEA_FORUM_DISPLAY_NAME);
-    return sessionOf(forumName)
-        .map(
-            session ->
-                withSession(
-                    triplea ? UrlConstants.TRIPLEA_FORUM : UrlConstants.AXIS_AND_ALLIES_FORUM,
-                    triplea ? TRIPLEA_PLAY_BY_FORUM_CATEGORY : 0,
-                    session));
+    return NodeBbForum.ofName(forumName)
+        .flatMap(site -> site.keptSession().map(session -> withSession(site, session)));
   }
 
   /** The browser session the Play by forum page keeps for the forum; empty when signed out. */
   public static Optional<String> sessionOf(final String forumName) {
-    return (forumName.equals(NodeBbForumPoster.TRIPLEA_FORUM_DISPLAY_NAME)
-            ? ClientSetting.tripleaForumSession
-            : ClientSetting.aaForumSession)
-        .getValue()
-        .filter(session -> session.length > 0)
-        .map(String::valueOf);
+    return NodeBbForum.ofName(forumName).flatMap(NodeBbForum::keptSession);
   }
 
   /**
@@ -245,19 +269,46 @@ public final class NodeBbGameThreads {
     }
   }
 
+  /** The categories games are played in, the usual one first; none when not known. */
+  public List<Category> gameCategories() {
+    return gameCategories;
+  }
+
   /**
-   * The games of the Play by Forum category, the last answered first: its newest page, without the
-   * pinned topics, which are rules and notes. None for a forum without a known category.
+   * The games of the forum's usual game category, as {@link #browse(Category)}; none for a forum
+   * without a known category.
    */
   public List<GameThread> browse() throws IOException {
-    if (playByForumCategory <= 0) {
-      return List.of();
-    }
+    return gameCategories.isEmpty() ? List.of() : browse(gameCategories.getFirst());
+  }
+
+  /**
+   * The games of a game category, the last answered first: its newest pages, without the pinned
+   * topics, which are rules and notes.
+   */
+  public List<GameThread> browse(final Category gameCategory) throws IOException {
+    final Map<Integer, GameThread> games = new LinkedHashMap<>();
     try (CloseableHttpClient client = newClient()) {
-      // the order named: the forum orders by the signed-in player's own setting otherwise
-      return categoryGames(
-          readObject(client, "api/category/" + playByForumCategory + "?sort=recently_replied"));
+      for (int page = 1; page <= BROWSE_PAGES; page++) {
+        // the order named: the forum orders by the signed-in player's own setting otherwise
+        final JsonObject category =
+            readObject(
+                client,
+                "api/category/"
+                    + gameCategory.id()
+                    + "?sort="
+                    + recentlyRepliedSort
+                    + (page == 1 ? "" : "&page=" + page));
+        // a topic that moved up between two pages is listed twice: the first counts
+        categoryGames(category).forEach(game -> games.putIfAbsent(game.topicId(), game));
+        if (page >= objectOf(category, "pagination").map(it -> intOf(it, "pageCount")).orElse(1)) {
+          break;
+        }
+      }
     }
+    return games.values().stream()
+        .sorted(Comparator.comparing(GameThread::lastPost).reversed())
+        .toList();
   }
 
   /** The games of a category page of the forum. */
@@ -360,6 +411,12 @@ public final class NodeBbGameThreads {
 
   private static void checkOk(final CloseableHttpResponse response) throws IOException {
     final int status = response.getStatusLine().getStatusCode();
+    // Cloudflare marks the challenge it sends instead of the forum's answer: signing in again
+    // does not help
+    if (status == 403 && response.containsHeader("cf-mitigated")) {
+      throw new RefusedException(
+          "The forum's bot protection (Cloudflare) refused TripleA's request (HTTP 403)");
+    }
     if (status == 401 || status == 403) {
       // with the forum's reason: a reply may be refused for a locked thread, not the login
       throw new RefusedException(
@@ -542,23 +599,24 @@ public final class NodeBbGameThreads {
   }
 
   /**
-   * Starts a game thread in the forum's Play by Forum category as the signed-in player, the content
-   * its first post; with the session and the forum's CSRF token, as {@link #reply}.
+   * Starts a game thread in the forum's usual game category (eg Play by Forum) as the signed-in
+   * player, the content its first post; with the session and the forum's CSRF token, as {@link
+   * #reply}.
    *
    * @return the new thread; empty when the forum holds it back until a moderator approved it, as it
    *     does for new members
-   * @throws IOException also when the forum's Play by Forum category is not known
+   * @throws IOException also when the forum's game categories are not known
    */
   public Optional<GameThread> startThread(final String title, final String content)
       throws IOException {
-    if (playByForumCategory <= 0) {
+    if (gameCategories.isEmpty()) {
       throw new IOException("The forum's Play by Forum category is not known");
     }
     try (CloseableHttpClient client = newClient()) {
       final HttpPost post = limited(HttpPost::new, forum.resolve("api/v3/topics"));
       post.setHeader(CSRF_HEADER, csrfToken(client));
       final JsonObject body = new JsonObject();
-      body.addProperty("cid", playByForumCategory);
+      body.addProperty("cid", gameCategories.getFirst().id());
       body.addProperty("title", title);
       body.addProperty("content", content);
       post.setEntity(new StringEntity(body.toString(), ContentType.APPLICATION_JSON));

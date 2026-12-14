@@ -24,22 +24,23 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.JTableHeader;
-import javax.swing.table.TableColumn;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.NonNls;
 import org.jetbrains.annotations.Nullable;
 
 class StatPanel extends JPanel implements GameDataChangeListener {
   @Serial private static final long serialVersionUID = 4340684166664492498L;
+  private static final @Nls String PLAYER_COLUMN_TOOL_TIP =
+      "Each nation, then in bold the totals of each alliance";
 
   transient IStat[] stats;
   private final Map<GamePlayer, ImageIcon> mapPlayerImage = new HashMap<>();
@@ -69,24 +70,43 @@ class StatPanel extends JPanel implements GameDataChangeListener {
   }
 
   private JTable createPlayersTable() {
-    final JTable statsTable = new JTable(dataModel);
-    statsTable.getTableHeader().setReorderingAllowed(false);
-    // By default, right-align columns and their headers.
-    ((DefaultTableCellRenderer) statsTable.getTableHeader().getDefaultRenderer())
-        .setHorizontalAlignment(SwingConstants.RIGHT);
-    ((DefaultTableCellRenderer) statsTable.getDefaultRenderer(String.class))
-        .setHorizontalAlignment(SwingConstants.RIGHT);
-    final TableColumn leftColumn = statsTable.getColumnModel().getColumn(0);
-    leftColumn.setPreferredWidth(175);
-    // The left column should be left-aligned. Override the renderers for it to
-    // defaults.
-    leftColumn.setCellRenderer(new DefaultTableCellRenderer());
-    // There is no way to directly construct the default table header renderer
-    // (which differs from
-    // the default table cell renderer on some L&Fs), so grab one from a temp
-    // JTableHeader.
-    leftColumn.setHeaderRenderer(new JTableHeader().getDefaultRenderer());
+    final JTable statsTable =
+        new SidePanelTable(
+            dataModel,
+            SwingConstants.RIGHT,
+            column -> column == 0 ? PLAYER_COLUMN_TOOL_TIP : toolTip(stats[column - 1]),
+            row -> row >= gameData.getPlayerList().size());
+    statsTable
+        .getColumnModel()
+        .getColumn(0)
+        .setCellRenderer(SidePanelTable.newFlagOnlyRenderer(this::flagOfRow));
     return statsTable;
+  }
+
+  private @Nullable Icon flagOfRow(final int row) {
+    final List<GamePlayer> players = gameData.getPlayerList().getPlayers();
+    return row < players.size() ? mapPlayerImage.get(players.get(row)) : null;
+  }
+
+  /** The short title of a statistic's column, so that all columns fit the side panel. */
+  static @Nls String shortTitle(final IStat stat) {
+    return stat instanceof ProductionStat ? "Prod." : stat.getName();
+  }
+
+  /** What a statistic's column means, for its title's tool tip. */
+  static @Nls String toolTip(final IStat stat) {
+    if (stat instanceof ProductionStat) {
+      return "Production: the PUs the territories held bring each turn";
+    } else if (stat instanceof UnitsStat) {
+      return "Units: the number of units on the map";
+    } else if (stat instanceof TuvStat) {
+      return "TUV: total unit value, what all units cost in PUs";
+    } else if (stat instanceof VictoryCityStat) {
+      return "VC: the victory cities held";
+    } else if (stat instanceof VpStat) {
+      return "VPs: victory points";
+    }
+    return stat.getName() + ": the amount the player has now";
   }
 
   @Override
@@ -103,7 +123,14 @@ class StatPanel extends JPanel implements GameDataChangeListener {
   private void createImageIconIfNeeded(final GamePlayer player) {
     ImageIcon icon = mapPlayerImage.get(player);
     if (icon == null && uiContext != null) {
-      final Image img = uiContext.getFlagImageFactory().getSmallFlag(player);
+      // the flag alone names the nation: the map's flag at about the height of a line, as the
+      // small flags of some maps are too small to tell apart
+      final int height = new JLabel().getFont().getSize() + 8;
+      final Image img =
+          uiContext
+              .getFlagImageFactory()
+              .getFlag(player)
+              .getScaledInstance(-1, height, Image.SCALE_SMOOTH);
       icon = new ImageIcon(img);
       icon.setDescription(player.getName());
       mapPlayerImage.put(player, icon);
@@ -159,7 +186,7 @@ class StatPanel extends JPanel implements GameDataChangeListener {
           row++;
         }
         for (final @Nls String alliance : alliances) {
-          collectedData[row][0] = "<html><b>" + alliance;
+          collectedData[row][0] = alliance;
           for (int i = 0; i < stats.length; i++) {
             double value = stats[i].getValue(alliance, gameDataSync, uiContext.getMapData());
             collectedData[row][i + 1] = IStat.DECIMAL_FORMAT.format(value);
@@ -191,7 +218,7 @@ class StatPanel extends JPanel implements GameDataChangeListener {
       if (col == 0) {
         return "Player";
       }
-      return stats[col - 1].getName();
+      return shortTitle(stats[col - 1]);
     }
 
     @Override

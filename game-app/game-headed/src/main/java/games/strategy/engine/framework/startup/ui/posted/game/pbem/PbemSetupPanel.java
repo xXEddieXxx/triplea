@@ -2,7 +2,6 @@ package games.strategy.engine.framework.startup.ui.posted.game.pbem;
 
 import com.google.common.base.Preconditions;
 import games.strategy.engine.data.GameState;
-import games.strategy.engine.framework.I18nEngineFramework;
 import games.strategy.engine.framework.message.PlayerListing;
 import games.strategy.engine.framework.startup.launcher.ILauncher;
 import games.strategy.engine.framework.startup.launcher.LocalLauncher;
@@ -13,12 +12,10 @@ import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.framework.startup.ui.SetupPanel;
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameSelectorModel;
 import games.strategy.engine.framework.startup.ui.posted.game.DiceServerEditor;
+import games.strategy.engine.framework.startup.ui.posted.game.FormCard;
 import games.strategy.engine.random.PbemDiceRoller;
 import games.strategy.triplea.settings.ClientSetting;
-import java.awt.Dialog;
-import java.awt.Dimension;
 import java.awt.GridBagLayout;
-import java.awt.Window;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,16 +24,11 @@ import java.util.Observable;
 import java.util.Observer;
 import java.util.Optional;
 import javax.swing.Action;
-import javax.swing.JButton;
-import javax.swing.JOptionPane;
+import javax.swing.BorderFactory;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.SwingUtilities;
-import javax.swing.border.EmptyBorder;
 import org.triplea.swing.SwingAction;
 import org.triplea.swing.jpanel.GridBagConstraintsAnchor;
 import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
-import org.triplea.swing.jpanel.GridBagConstraintsFill;
 import org.triplea.util.ExitStatus;
 
 /**
@@ -51,8 +43,6 @@ public class PbemSetupPanel extends SetupPanel implements Observer {
   private final EmailSenderEditor emailSenderEditor;
   private final List<PlayerSelectorRow> playerTypes = new ArrayList<>();
   private final JPanel localPlayerPanel = new JPanel();
-  private final JButton localPlayerSelection =
-      new JButton(I18nEngineFramework.get().getText("startup.SetupPanel.btn.PlayerSelection.Lbl"));
 
   /**
    * Creates a new instance.
@@ -64,77 +54,33 @@ public class PbemSetupPanel extends SetupPanel implements Observer {
     gameSelectorModel = model;
     diceServerEditor = new DiceServerEditor(this::fireListener);
     emailSenderEditor = new EmailSenderEditor(this::fireListener);
-    createComponents();
     layoutComponents();
+    layoutPlayers();
     setupListeners();
     loadAll();
   }
 
-  private void createComponents() {
-    final JScrollPane scrollPane = new JScrollPane(localPlayerPanel);
-    localPlayerPanel.addHierarchyListener(
-        e -> {
-          final Window window = SwingUtilities.getWindowAncestor(localPlayerPanel);
-          if (window instanceof Dialog) {
-            final Dialog dialog = (Dialog) window;
-            if (!dialog.isResizable()) {
-              dialog.setResizable(true);
-              dialog.setMinimumSize(new Dimension(700, 700));
-            }
-          }
-        });
-    localPlayerSelection.addActionListener(
-        e ->
-            JOptionPane.showMessageDialog(
-                PbemSetupPanel.this,
-                scrollPane,
-                I18nEngineFramework.get()
-                    .getText("startup.SetupPanel.PlayerSelection.Dialog.Title"),
-                JOptionPane.PLAIN_MESSAGE));
+  /**
+   * One column of cards, as wide as the widest and centered, scrolling in a small window: the
+   * players, the dice server and the email cards.
+   */
+  private void layoutComponents() {
+    setLayout(new GridBagLayout());
+    setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+    localPlayerPanel.setOpaque(false);
+    final FormCard players = new FormCard("Players");
+    players.addLine("Choose who plays each nation on this computer.");
+    players.addRow(localPlayerPanel);
+    add(
+        FormCard.newColumn(players, diceServerEditor, emailSenderEditor.build()),
+        new GridBagConstraintsBuilder(0, 0)
+            .weightX(1.0)
+            .weightY(1.0)
+            .anchor(GridBagConstraintsAnchor.NORTH)
+            .build());
   }
 
-  private void layoutComponents() {
-    removeAll();
-    setLayout(new GridBagLayout());
-    // Empty border works as margin
-    setBorder(new EmptyBorder(10, 10, 10, 10));
-    int row = 0;
-    add(
-        diceServerEditor,
-        new GridBagConstraintsBuilder(0, row++)
-            .gridWidth(1)
-            .gridHeight(1)
-            .weightX(1.0)
-            .weightY(0.0)
-            .anchor(GridBagConstraintsAnchor.NORTHWEST)
-            .fill(GridBagConstraintsFill.HORIZONTAL)
-            .insets(10, 0, 20, 0)
-            .build());
-
-    add(
-        emailSenderEditor.build(),
-        new GridBagConstraintsBuilder(0, row++)
-            .gridWidth(1)
-            .gridHeight(1)
-            .weightX(1.0)
-            .weightY(0.0)
-            .anchor(GridBagConstraintsAnchor.NORTHWEST)
-            .fill(GridBagConstraintsFill.HORIZONTAL)
-            .insets(10, 0, 20, 0)
-            .build());
-
-    // add selection of local players
-    add(
-        localPlayerSelection,
-        new GridBagConstraintsBuilder(0, row)
-            .gridWidth(1)
-            .gridHeight(1)
-            .weightX(1.0)
-            .weightY(0.0)
-            .anchor(GridBagConstraintsAnchor.NORTHEAST)
-            .fill(GridBagConstraintsFill.NONE)
-            .insets(10, 0, 10, 0)
-            .build());
+  private void layoutPlayers() {
     layoutPlayerComponents(localPlayerPanel, playerTypes, gameSelectorModel.getGameData());
   }
 
@@ -218,7 +164,7 @@ public class PbemSetupPanel extends SetupPanel implements Observer {
     SwingAction.invokeNowOrLater(
         () -> {
           loadAll();
-          layoutComponents();
+          layoutPlayers();
         });
   }
 

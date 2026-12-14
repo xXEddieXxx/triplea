@@ -1,5 +1,6 @@
 package games.strategy.engine.framework.startup.mc;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.chat.Chat;
 import games.strategy.engine.chat.ChatMessagePanel;
 import games.strategy.engine.chat.ChatPanel;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import javax.annotation.Nullable;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.domain.data.UserName;
 import org.triplea.game.chat.ChatModel;
@@ -83,6 +85,7 @@ public class HeadedLaunchAction implements LaunchAction {
       final Chat chat) {
     final TripleAFrame frame =
         TripleAFrame.create(game, localPlayers, chat, HeadedGameRunner::clientLeftGame);
+    hideSetupWindow();
 
     frame.getUiContext().getClipPlayer().play(SoundPath.CLIP_GAME_START);
     for (final Player player : players) {
@@ -93,6 +96,15 @@ public class HeadedLaunchAction implements LaunchAction {
     game.setDisplay(new TripleADisplay(frame));
     game.setSoundChannel(
         new DefaultSoundChannel(localPlayers, frame.getUiContext().getClipPlayer()));
+  }
+
+  /**
+   * The setup's window goes once the game's shows in front of it: hidden before, it would hand the
+   * foreground to another program, and the game's window would open behind that.
+   */
+  @VisibleForTesting
+  void hideSetupWindow() {
+    SwingUtilities.invokeLater(() -> JOptionPane.getFrameForComponent(ui).setVisible(false));
   }
 
   @Override

@@ -6,6 +6,7 @@ import games.strategy.engine.framework.map.download.MapPreviews.Caches;
 import games.strategy.engine.framework.map.download.MapRow.Actions;
 import games.strategy.engine.framework.map.download.MapRow.Listener;
 import games.strategy.engine.framework.map.download.MapTagFilter.Tag;
+import games.strategy.engine.framework.ui.SelectionBar;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -60,11 +61,14 @@ final class MapList {
   private final JPanel rows = new ScrollableJPanel();
   private final JLabel emptyText = new JLabel();
   private final MapDetails details;
-  private final JLabel selectionText = new JLabel();
   private final JButton installSelectedButton =
       new JButtonBuilder().title("Install selected").actionListener(this::installSelected).build();
-  private final JButton clearButton =
-      new JButtonBuilder().title("Clear").actionListener(this::clearSelection).build();
+  private final SelectionBar selectionBar =
+      new SelectionBar(
+          SELECTION_HINT,
+          count -> count + " selected",
+          new JButtonBuilder().title("Clear").actionListener(this::clearSelection).build(),
+          installSelectedButton);
   @Getter private final JComponent swingComponent;
   private final Map<String, MapRow> rowsByMapName = new HashMap<>();
   private final MapSelection selection = new MapSelection();
@@ -100,7 +104,6 @@ final class MapList {
     top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
     toolbar.setAlignmentX(Component.LEFT_ALIGNMENT);
     top.add(toolbar);
-    final JPanel selectionBar = newSelectionBar();
     selectionBar.setAlignmentX(Component.LEFT_ALIGNMENT);
     top.add(selectionBar);
     final JPanel listColumn = new JPanel(new BorderLayout());
@@ -109,22 +112,6 @@ final class MapList {
     listColumn.add(scrollPane, BorderLayout.CENTER);
     swingComponent = newSplit(listColumn, details);
     refresh();
-  }
-
-  /** The bar above the maps: a hint, or the number of selected maps, Install selected and Clear. */
-  private JPanel newSelectionBar() {
-    LookAndFeel.setPrimaryButtonStyle(installSelectedButton);
-    LookAndFeel.setBorderlessButtonStyle(clearButton);
-    clearButton.setForeground(LookAndFeel.getAccentColor());
-    final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
-    bar.setBorder(
-        BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 1, 0, LookAndFeel.getSeparatorColor()),
-            BorderFactory.createEmptyBorder(6, 20, 6, 20)));
-    bar.add(selectionText);
-    bar.add(installSelectedButton);
-    bar.add(clearButton);
-    return bar;
   }
 
   /** Installs or updates the selected maps that can be, the same way as their buttons do. */
@@ -328,12 +315,9 @@ final class MapList {
   private void showSelectionBar() {
     final int selectedCount = selection.getSelected().size();
     final List<ManagedMap> installable = getInstallableSelectedMaps();
-    final boolean several = selectedCount > 1;
-    selectionText.setText(several ? selectedCount + " selected" : SELECTION_HINT);
-    selectionText.setForeground(several ? null : LookAndFeel.getSecondaryTextColor());
+    selectionBar.showSelected(selectedCount);
     installSelectedButton.setText(selectedActionTitle(installable));
-    installSelectedButton.setVisible(several && !installable.isEmpty());
-    clearButton.setVisible(several);
+    installSelectedButton.setVisible(selectedCount > 1 && !installable.isEmpty());
   }
 
   /** The map the details show, if the list shows maps. */

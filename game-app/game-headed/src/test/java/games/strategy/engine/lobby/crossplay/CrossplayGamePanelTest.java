@@ -22,6 +22,8 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.Seat.SeatBuilder;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Tokens;
 import games.strategy.engine.lobby.crossplay.CrossplayGamePanel.GameAction;
 import games.strategy.engine.lobby.crossplay.CrossplayGamePanel.SeatAction;
+import games.strategy.engine.lobby.ui.ChatDock;
+import games.strategy.engine.lobby.ui.ChatTabs;
 import java.awt.Component;
 import java.awt.Container;
 import java.net.URI;
@@ -63,6 +65,7 @@ final class CrossplayGamePanelTest {
   private final AtomicReference<Path> viewed = new AtomicReference<>();
   private final List<Game> played = new ArrayList<>();
   private CrossplayGamePanel panel;
+  private ChatDock<ChatTabs> chat;
   private String viewer = "";
   private Game shownGame;
 
@@ -424,9 +427,19 @@ final class CrossplayGamePanelTest {
 
     SwingUtilities.invokeAndWait(() -> panel.show(lobbyGame().seats(List.of(ALICE, FREE)).build()));
 
-    assertThat(componentsOf(panel, CrossplayChat.class).findFirst().orElseThrow().isVisible())
-        .as("bob left: the game's chat is closed and its bar gone")
+    assertThat(chat.button().isVisible())
+        .as("bob left: the game's chat is closed and its button gone")
         .isFalse();
+  }
+
+  @DisplayName("A narrow page shows the nations one below the other, a wide one side by side")
+  @Test
+  void nationsSideBySideOnWidePages() {
+    assertThat(CrossplayGamePanel.nationColumns(600)).as("narrow: the page as before").isEqualTo(1);
+    assertThat(CrossplayGamePanel.nationColumns(832))
+        .as("the widest column of the page")
+        .isEqualTo(2);
+    assertThat(CrossplayGamePanel.nationColumns(2000)).as("never more than three").isEqualTo(3);
   }
 
   @DisplayName("A game shown again unchanged stays as it is; a click on a name opens the profile")
@@ -480,16 +493,22 @@ final class CrossplayGamePanelTest {
     SwingUtilities.invokeAndWait(
         () -> {
           final CrossplayPlayerIcons icons = new CrossplayPlayerIcons(session, () -> {});
+          final ChatTabs tabs = new ChatTabs();
+          chat = tabs.dock();
+          final CrossplayChat gameChat =
+              CrossplayChat.newTab(
+                  session,
+                  // a socket that is never opened: no live messages in these tests
+                  new CrossplaySocket(URI.create(server.baseUrl()), session),
+                  icons,
+                  profiles::add,
+                  tabs,
+                  "Game");
           panel =
               new CrossplayGamePanel(
                   session,
                   icons,
-                  // a socket that is never opened: no live messages in these tests
-                  CrossplayChat.newFolded(
-                      session,
-                      new CrossplaySocket(URI.create(server.baseUrl()), session),
-                      icons,
-                      profiles::add),
+                  gameChat,
                   changes::incrementAndGet,
                   profiles::add,
                   () -> {},

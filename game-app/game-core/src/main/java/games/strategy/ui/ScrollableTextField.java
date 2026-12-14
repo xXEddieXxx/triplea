@@ -1,20 +1,27 @@
 package games.strategy.ui;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.framework.system.SystemProperties;
-import games.strategy.triplea.EngineImageLoader;
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
+import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
-import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JPanel;
+import javax.swing.UIManager;
 import org.triplea.swing.IntTextField;
 import org.triplea.swing.IntTextFieldChangeListener;
 
@@ -26,11 +33,8 @@ import org.triplea.swing.IntTextFieldChangeListener;
 public class ScrollableTextField extends JPanel {
   private static final long serialVersionUID = 6940592988573672224L;
 
-  private static boolean imagesLoaded;
-  private static Icon up;
-  private static Icon down;
-  private static Icon max;
-  private static Icon min;
+  /** Room between the field and its buttons, and between the two pairs of buttons. */
+  private static final int GAP = 4;
 
   private final IntTextField text;
   private final JButton upButton;
@@ -40,7 +44,6 @@ public class ScrollableTextField extends JPanel {
   private final List<ScrollableTextFieldListener> listeners = new ArrayList<>();
 
   public ScrollableTextField(final int minVal, final int maxVal) {
-    loadImages();
     text = new IntTextField(minVal, maxVal);
     setLayout(new FlowLayout(FlowLayout.LEFT, 0, 0));
     add(text);
@@ -48,7 +51,7 @@ public class ScrollableTextField extends JPanel {
     if (SystemProperties.isMac()) {
       inset = new Insets(2, 0, 2, 0);
     }
-    upButton = new JButton(up);
+    upButton = newButton(ArrowIcon.UP, "One more");
     final Action incrementAction =
         new AbstractAction("inc") {
           private static final long serialVersionUID = 2125871167112459475L;
@@ -63,7 +66,7 @@ public class ScrollableTextField extends JPanel {
         };
     upButton.addActionListener(incrementAction);
     upButton.setMargin(inset);
-    downButton = new JButton(down);
+    downButton = newButton(ArrowIcon.DOWN, "One less");
     downButton.setMargin(inset);
     final Action decrementAction =
         new AbstractAction("dec") {
@@ -78,7 +81,7 @@ public class ScrollableTextField extends JPanel {
           }
         };
     downButton.addActionListener(decrementAction);
-    maxButton = new JButton(max);
+    maxButton = newButton(ArrowIcon.MAX, "As many as possible");
     maxButton.setMargin(inset);
     final Action maxAction =
         new AbstractAction("max") {
@@ -93,7 +96,7 @@ public class ScrollableTextField extends JPanel {
           }
         };
     maxButton.addActionListener(maxAction);
-    minButton = new JButton(min);
+    minButton = newButton(ArrowIcon.MIN, "None");
     minButton.setMargin(inset);
     final Action minAction =
         new AbstractAction("min") {
@@ -110,10 +113,12 @@ public class ScrollableTextField extends JPanel {
     minButton.addActionListener(minAction);
     final JPanel upDown = new JPanel();
     upDown.setLayout(new BoxLayout(upDown, BoxLayout.Y_AXIS));
+    upDown.setBorder(BorderFactory.createEmptyBorder(0, GAP, 0, 0));
     upDown.add(upButton);
     upDown.add(downButton);
     final JPanel maxMin = new JPanel();
     maxMin.setLayout(new BoxLayout(maxMin, BoxLayout.Y_AXIS));
+    maxMin.setBorder(BorderFactory.createEmptyBorder(0, GAP / 2, 0, 0));
     maxMin.add(maxButton);
     maxMin.add(minButton);
     add(upDown);
@@ -127,6 +132,64 @@ public class ScrollableTextField extends JPanel {
     setWidgetActivation();
   }
 
+  private static JButton newButton(final ArrowIcon icon, final String toolTip) {
+    final JButton button = new JButton(icon);
+    button.setToolTipText(toolTip);
+    button.getAccessibleContext().setAccessibleName(toolTip);
+    return button;
+  }
+
+  /**
+   * The buttons' arrows, painted in the button's text color: the former pictures were black, which
+   * did not show on dark themes.
+   */
+  @VisibleForTesting
+  enum ArrowIcon implements Icon {
+    UP,
+    DOWN,
+    MAX,
+    MIN;
+
+    private static final int WIDTH = 9;
+    private static final int HEIGHT = 7;
+
+    @Override
+    public void paintIcon(final Component c, final Graphics g, final int x, final int y) {
+      final Graphics2D g2 = (Graphics2D) g.create();
+      try {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(c.isEnabled() ? c.getForeground() : disabledColor());
+        final boolean pointsUp = this == UP || this == MAX;
+        // max and min have a bar at the arrow's tip, "all the way"
+        final boolean withBar = this == MAX || this == MIN;
+        final int top = y + (withBar && pointsUp ? 2 : 0);
+        final int bottom = y + HEIGHT - (withBar && !pointsUp ? 2 : 0);
+        final int tip = pointsUp ? top : bottom;
+        final int base = pointsUp ? bottom : top;
+        g2.fillPolygon(new int[] {x, x + WIDTH / 2, x + WIDTH}, new int[] {base, tip, base}, 3);
+        if (withBar) {
+          g2.fillRect(x, pointsUp ? y : y + HEIGHT - 1, WIDTH, 1);
+        }
+      } finally {
+        g2.dispose();
+      }
+    }
+
+    private static Color disabledColor() {
+      return Optional.ofNullable(UIManager.getColor("Button.disabledText")).orElse(Color.GRAY);
+    }
+
+    @Override
+    public int getIconWidth() {
+      return WIDTH;
+    }
+
+    @Override
+    public int getIconHeight() {
+      return HEIGHT;
+    }
+  }
+
   /**
    * Never narrower than the preferred size: with less room, the FlowLayout wraps the arrow buttons
    * onto a second line that is clipped, so they disappear (e.g. in a squeezed purchase window).
@@ -134,17 +197,6 @@ public class ScrollableTextField extends JPanel {
   @Override
   public Dimension getMinimumSize() {
     return isMinimumSizeSet() ? super.getMinimumSize() : getPreferredSize();
-  }
-
-  private static synchronized void loadImages() {
-    if (imagesLoaded) {
-      return;
-    }
-    up = new ImageIcon(EngineImageLoader.loadImage("images", "up.gif"));
-    down = new ImageIcon(EngineImageLoader.loadImage("images", "down.gif"));
-    max = new ImageIcon(EngineImageLoader.loadImage("images", "max.gif"));
-    min = new ImageIcon(EngineImageLoader.loadImage("images", "min.gif"));
-    imagesLoaded = true;
   }
 
   public void setMax(final int max) {

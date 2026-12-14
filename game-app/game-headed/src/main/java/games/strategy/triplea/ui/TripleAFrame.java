@@ -9,6 +9,7 @@ import com.google.common.base.Preconditions;
 import games.strategy.engine.chat.Chat;
 import games.strategy.engine.chat.ChatMessagePanel.ChatSoundProfile;
 import games.strategy.engine.chat.ChatPanel;
+import games.strategy.engine.chat.ChatPlayerPanel;
 import games.strategy.engine.chat.PlayerChatRenderer;
 import games.strategy.engine.data.Change;
 import games.strategy.engine.data.DefaultNamed;
@@ -38,9 +39,11 @@ import games.strategy.engine.framework.lookandfeel.LookAndFeel;
 import games.strategy.engine.framework.lookandfeel.LookAndFeelSwingFrameListener;
 import games.strategy.engine.framework.startup.ui.InGameLobbyWatcherWrapper;
 import games.strategy.engine.framework.startup.ui.panels.main.game.selector.GameFileSelector;
+import games.strategy.engine.framework.ui.MainFramePages;
 import games.strategy.engine.history.HistoryNode;
 import games.strategy.engine.history.Round;
 import games.strategy.engine.history.Step;
+import games.strategy.engine.lobby.ui.OnlineUi;
 import games.strategy.engine.player.PlayerBridge;
 import games.strategy.engine.posted.game.pbem.OpponentQuestion;
 import games.strategy.engine.random.PbemDiceRoller;
@@ -72,6 +75,7 @@ import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.image.MapImage;
 import games.strategy.triplea.image.TileImageFactory;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.settings.Hotkey;
 import games.strategy.triplea.ui.export.ScreenshotExporter;
 import games.strategy.triplea.ui.history.HistoryDetailsPanel;
 import games.strategy.triplea.ui.history.HistoryLog;
@@ -101,11 +105,8 @@ import java.awt.GridBagLayout;
 import java.awt.HeadlessException;
 import java.awt.Image;
 import java.awt.Insets;
-import java.awt.KeyboardFocusManager;
 import java.awt.Point;
-import java.awt.Taskbar;
 import java.awt.Toolkit;
-import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -129,6 +130,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -138,6 +140,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.swing.AbstractAction;
@@ -161,6 +164,7 @@ import javax.swing.JTabbedPane;
 import javax.swing.JToggleButton;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -180,9 +184,9 @@ import org.triplea.swing.EventThreadJOptionPane.ConfirmDialogType;
 import org.triplea.swing.SwingAction;
 import org.triplea.swing.SwingComponents;
 import org.triplea.swing.WindowAdapterFactory;
+import org.triplea.swing.WindowAttention;
 import org.triplea.swing.WrappingText;
 import org.triplea.swing.jpanel.JPanelBuilder;
-import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
 import org.triplea.thread.ThreadPool;
 import org.triplea.util.ExitStatus;
@@ -193,6 +197,8 @@ import org.triplea.util.Tuple;
 @Slf4j
 public final class TripleAFrame extends JFrame implements QuitHandler {
   private static final long serialVersionUID = 7640069668264418976L;
+  // the right-hand side panel's width, unless the small map is wider
+  static final int SIDE_PANEL_WIDTH = 360;
   // the name of the Actions tab's content while the history shows
   private static final String BACK_TO_GAME_TAB = "back to game";
 
@@ -202,9 +208,14 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   @Getter private final MapPanel mapPanel;
   private final ImageScrollerSmallView smallView;
   private final TurnGuidePanel turnGuidePanel;
+  // the resources of the player whose turn it is, in the turn guide
+  private final ResourceBar resourceBar;
 
   private final ActionButtonsPanel actionButtonsPanel;
   private final JPanel gameMainPanel = new JPanel();
+  // the game or its history, with the bar under the game; a page like Settings takes its place
+  private final JPanel gameScreen = new JPanel(new BorderLayout());
+  @Getter private final MainFramePages pages;
   private final JPanel rightHandSidePanel = new JPanel();
   private final JTabbedPane tabsPanel = new JTabbedPane();
   private final StatPanel statsPanel;
@@ -241,8 +252,8 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
       new GameDataChangeListener() {
         @Override
         public void gameDataChanged(final Change change) {
-          // Update the bottomBar, since resources may have changed, e.g. by triggers.
-          bottomBar.gameDataChanged();
+          // resources may have changed, e.g. by triggers
+          resourceBar.gameDataChanged(null);
           SwingUtilities.invokeLater(
               () -> {
                 if (mapPanel.getEditMode()) {
@@ -372,11 +383,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
       commentSplit.setResizeWeight(0.5);
       commentSplit.setTopComponent(commentPanel);
       commentSplit.setBottomComponent(null);
-      chatPanel = new ChatPanel(chat, ChatSoundProfile.GAME, getUiContext().getClipPlayer());
-      chatPanel.setPlayerRenderer(new PlayerChatRenderer(this.game, uiContext));
-      final Dimension chatPrefSize =
-          new Dimension((int) chatPanel.getPreferredSize().getWidth(), 95);
-      chatPanel.setPreferredSize(chatPrefSize);
+      chatPanel = newGameChat(chat);
       chatSplit.setTopComponent(mapPanel);
       chatSplit.setBottomComponent(chatPanel);
       mapAndChatPanel.add(chatSplit, BorderLayout.CENTER);
@@ -385,12 +392,15 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
       chatPanel = null;
     }
     gameMainPanel.setLayout(new BorderLayout());
+    gameScreen.add(gameMainPanel, BorderLayout.CENTER);
+    Optional.ofNullable(underGame).ifPresent(bar -> gameScreen.add(bar, BorderLayout.SOUTH));
+    // pages like Settings show in this window, in place of the game, not in windows of their own
+    pages = new MainFramePages(gameScreen, this::isShowing, () -> "Game");
     this.getContentPane().setLayout(new BorderLayout());
-    this.getContentPane().add(gameMainPanel, BorderLayout.CENTER);
-    Optional.ofNullable(underGame).ifPresent(bar -> getContentPane().add(bar, BorderLayout.SOUTH));
+    this.getContentPane().add(pages.getScreens(), BorderLayout.CENTER);
 
     final boolean usingDiceServer = (game.getRandomSource() instanceof PbemDiceRoller);
-    bottomBar = new BottomBar(uiContext, data, usingDiceServer);
+    bottomBar = new BottomBar(uiContext, usingDiceServer);
 
     gameMainPanel.add(bottomBar, BorderLayout.SOUTH);
     rightHandSidePanel.setLayout(new BorderLayout());
@@ -405,10 +415,12 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     rightHandSidePanel.addFocusListener(focusToMapPanelFocusListener);
     smallView.addFocusListener(focusToMapPanelFocusListener);
     tabsPanel.addFocusListener(focusToMapPanelFocusListener);
-    // the turn across the top, over map and side panel
+    // the turn across the top, over map and side panel, with the resources of the player whose turn
+    // it is; the bar under the map is about the territory under the mouse
+    resourceBar = new ResourceBar(data, uiContext);
     turnGuidePanel =
         new TurnGuidePanel(
-            uiContext, GameToolBar.newGameMenus(this), gameToolBar, this::showCapital);
+            uiContext, GameToolBar.newGameMenus(this), resourceBar, gameToolBar, this::showCapital);
     gameMainPanel.add(turnGuidePanel, BorderLayout.NORTH);
     // the small map centered at the top, with some room around it
     final JPanel smallMap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
@@ -480,10 +492,9 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
         });
 
     // as wide as the small map, but wide enough for readable tabs and lists on large screens
-    final int preferredRightHandSidePanelWidth = 360;
     rightHandSidePanel.setPreferredSize(
         new Dimension(
-            Math.max(preferredRightHandSidePanelWidth, smallView.getPreferredSize().width),
+            Math.max(SIDE_PANEL_WIDTH, smallView.getPreferredSize().width),
             (int) mapPanel.getPreferredSize().getHeight()));
     // The right-hand side panel's minimum width needs to be at least as wide as the smallMap, but
     // not smaller than 248 px or there is not enough room for the Cancel/Done/Undo All buttons
@@ -546,6 +557,48 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     uiContext.getUnitImageFactory().clearCache();
   }
 
+  /**
+   * The chat under the map in the look of the lobby's chat column: headings in small capitals over
+   * the messages and the players ("PLAYERS · 3"), scroll bars thin and without frames, each player
+   * a rounded row ({@link GameChatPlayerRenderer}). The chat keeps its sounds and the players' menu
+   * (slap, ignore, ...).
+   */
+  private ChatPanel newGameChat(final Chat chat) {
+    final ChatPanel gameChat =
+        new ChatPanel(chat, ChatSoundProfile.GAME, getUiContext().getClipPlayer());
+    final ChatPlayerPanel players = gameChat.getChatPlayerPanel();
+    players.setParticipantRenderer(
+        new GameChatPlayerRenderer(chat, new PlayerChatRenderer(game, uiContext)));
+    final JLabel playersHeading = OnlineUi.newHeading("Players");
+    chat.addChatListener(
+        participants ->
+            SwingUtilities.invokeLater(
+                () ->
+                    // in the capitals of every heading
+                    playersHeading.setText(
+                        ("Players · " + participants.size()).toUpperCase(Locale.ROOT))));
+    gameChat.setHeadings(OnlineUi.newHeading("Chat"), playersHeading);
+    Stream.of(players.getComponents())
+        .filter(JScrollPane.class::isInstance)
+        .map(JScrollPane.class::cast)
+        .forEach(
+            scroll -> {
+              OnlineUi.styleScroll(scroll);
+              // the rows as wide as the column, a long status cut short
+              scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+              if (scroll.getViewport().getView() instanceof JList<?> list) {
+                list.setFixedCellWidth(1);
+              }
+            });
+    // the players a column as in the lobby, the messages the rest
+    players.setPreferredSize(new Dimension(240, 0));
+    players.setMinimumSize(new Dimension(240, 0));
+    gameChat.getChatMessagePanel().setPreferredSize(new Dimension(30, 0));
+    // room for the headings, a few lines and a player's row, unless the player folds the chat away
+    gameChat.setMinimumSize(new Dimension(0, 160));
+    return gameChat;
+  }
+
   private void updateStep() {
     if (SwingUtilities.isEventDispatchThread()) {
       ThreadRunner.runInNewThread(this::updateStepOffEdt);
@@ -585,14 +638,14 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   private void addZoomKeyboardShortcuts() {
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
         this,
-        KeyCode.EQUALS,
+        Hotkey.ZOOM_IN.getKey(),
         () ->
             mapPanel.setScale(
                 mapPanel.getScale() + (ClientSetting.mapZoomFactor.getValueOrThrow() / 100f)));
 
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
         this,
-        KeyCode.MINUS,
+        Hotkey.ZOOM_OUT.getKey(),
         () ->
             mapPanel.setScale(
                 mapPanel.getScale() - (ClientSetting.mapZoomFactor.getValueOrThrow() / 100f)));
@@ -605,20 +658,20 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   private void addTabs(final @Nullable HistoryDetailsPanel historyDetailPanel) {
     if (historyDetailPanel != null) {
       // no actions while the history shows; the tab stays, with the way back to the game
-      addTab("Actions", newBackToGamePanel(), KeyCode.C);
+      addTab("Actions", newBackToGamePanel(), Hotkey.ACTIONS_TAB);
       tabsPanel.add("History", historyDetailPanel);
     } else {
-      addTab("Actions", actionButtonsPanel, KeyCode.C);
+      addTab("Actions", actionButtonsPanel, Hotkey.ACTIONS_TAB);
     }
-    addTab("Territory", territoryDetailPanel, KeyCode.T);
-    addTab("Players", statsPanel, KeyCode.P);
+    addTab("Territory", territoryDetailPanel, Hotkey.TERRITORY_TAB);
+    addTab("Players", statsPanel, Hotkey.PLAYERS_TAB);
     if (!TechAdvance.getTechAdvances(data.getTechnologyFrontier(), null).isEmpty()) {
-      addTab("Technology", technologyPanel, KeyCode.Y);
+      addTab("Technology", technologyPanel, Hotkey.TECHNOLOGY_TAB);
     }
-    addTab("Resources", economyPanel, KeyCode.R);
+    addTab("Resources", economyPanel, Hotkey.RESOURCES_TAB);
     if (objectivePanel != null) {
       String objectivePanelName = new ObjectiveProperties(uiContext.getResourceLoader()).getName();
-      addTab(objectivePanelName, objectivePanel, KeyCode.O);
+      addTab(objectivePanelName, objectivePanel, Hotkey.OBJECTIVES_TAB);
     }
     tabsPanel.setSelectedIndex(0);
     if (mapPanel.getEditMode()) {
@@ -739,16 +792,24 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
                 territory, AnimationDuration.STANDARD, HighlightDelay.SHORT_DELAY));
   }
 
-  private void addTab(final String title, final Component component, final KeyCode hotkey) {
-    tabsPanel.addTab(title, null, component, "Hotkey: CTRL+" + hotkey);
+  private void addTab(final String title, final Component component, final Hotkey hotkey) {
+    tabsPanel.addTab(title, null, component, tabToolTip(title, hotkey));
     SwingKeyBinding.addKeyBindingWithMetaAndCtrlMasks(
         this,
-        hotkey,
+        hotkey.getKey(),
         () -> tabsPanel.setSelectedIndex(List.of(tabsPanel.getComponents()).indexOf(component)));
+  }
+
+  /** The tab's tool tip names the keys of this platform, eg Cmd+I on macOS. */
+  @VisibleForTesting
+  static String tabToolTip(final String title, final Hotkey hotkey) {
+    return hotkey.withKeys("Show the " + title + " tab");
   }
 
   /** Stops the game and closes this frame window. */
   public void stopGame() {
+    // a page like Settings saves and lets go of this window, else it would wait for it forever
+    pages.leavePage();
     this.setVisible(false);
     TripleAFrame.this.getUiContext().getClipPlayer().stopAllSounds();
     TripleAFrame.this.dispose();
@@ -870,12 +931,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     uiContext.setCurrentPlayer(player);
     turnGuidePanel.showStep(round, phaseHint, stepDisplayName, player);
 
-    SwingUtilities.invokeLater(
-        () -> {
-          bottomBar.setStepInfo(round, stepDisplayName);
-          bottomBar.updateFromCurrentPlayer();
-        });
-    bottomBar.gameDataChanged();
+    resourceBar.gameDataChanged(null);
     // if the game control has passed to someone else and we are not just showing the map, show the
     // history
     if (player != null && !player.isNull()) {
@@ -983,7 +1039,8 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
                   historyComponentSplitPane.setDividerSize(8);
                   historyComponentSplitPane.setLeftComponent(historyPanel);
                   historyComponentSplitPane.setRightComponent(gameCenterPanel);
-                  historyComponentSplitPane.setDividerLocation(150);
+                  // wide enough for the tree's Back and Next buttons
+                  historyComponentSplitPane.setDividerLocation(260);
                   // the top bar stays: its tools, and the menus with their shortcuts, in history
                   // too
                   final JPanel historyComponent =
@@ -1006,9 +1063,9 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
 
   /** The game or its history in the window, with the bar under the game if there is one. */
   private void showInWindow(final JComponent shown) {
-    getContentPane().removeAll();
-    getContentPane().add(shown, BorderLayout.CENTER);
-    Optional.ofNullable(underGame).ifPresent(bar -> getContentPane().add(bar, BorderLayout.SOUTH));
+    gameScreen.removeAll();
+    gameScreen.add(shown, BorderLayout.CENTER);
+    Optional.ofNullable(underGame).ifPresent(bar -> gameScreen.add(bar, BorderLayout.SOUTH));
     validate();
   }
 
@@ -1487,9 +1544,10 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
                   "Select units to Suicide Attack using " + attackResourceToken.getName());
           dialog.setContentPane(optionPane);
           dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-          dialog.setLocationRelativeTo(getParent());
           dialog.setAlwaysOnTop(true);
           dialog.pack();
+          // in the middle of the game window, once the dialog has its size
+          dialog.setLocationRelativeTo(TripleAFrame.this);
           dialog.setVisible(true);
           dialog.requestFocusInWindow();
           optionPane.addPropertyChangeListener(
@@ -1729,9 +1787,10 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
           panel.add(panel2, BorderLayout.CENTER);
           dialog.setContentPane(optionPane);
           dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-          dialog.setLocationRelativeTo(getParent());
           dialog.setAlwaysOnTop(true);
           dialog.pack();
+          // in the middle of the game window, once the dialog has its size
+          dialog.setLocationRelativeTo(TripleAFrame.this);
           dialog.setVisible(true);
           dialog.requestFocusInWindow();
           optionPane.addPropertyChangeListener(
@@ -1823,9 +1882,10 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
           final JDialog dialog = new JDialog((Frame) getParent(), message);
           dialog.setContentPane(optionPane);
           dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-          dialog.setLocationRelativeTo(getParent());
           dialog.setAlwaysOnTop(true);
           dialog.pack();
+          // in the middle of the game window, once the dialog has its size
+          dialog.setLocationRelativeTo(TripleAFrame.this);
           dialog.setVisible(true);
           dialog.requestFocusInWindow();
           optionPane.addPropertyChangeListener(
@@ -2078,7 +2138,6 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     if (!java.util.Objects.equals(player, lastPlayer) || (round != lastPlayerRound)) {
       lastPlayer = player;
       lastPlayerRound = round;
-      bottomBar.updateFromCurrentPlayer();
       try (GameData.Unlocker ignored = data.acquireReadLock()) {
         TerritoryAttachment.getFirstOwnedCapitalOrFirstUnownedCapital(player, data.getMap())
             .ifPresent(territory -> mapPanel.centerOn(territory));
@@ -2088,22 +2147,14 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   }
 
   /**
-   * Flashes the game in the taskbar while the player works in another program, if the settings say
-   * so and the system can; the turn has come back to them. A TripleA dialog, eg a battle, counts as
-   * TripleA.
+   * Flashes the game in the taskbar, with a badge where the system has one, while the player works
+   * in another program, if the settings say so; the turn has come back to them. A TripleA dialog,
+   * eg a battle, counts as TripleA.
    */
   private void alertIfInBackground() {
-    if (isAlertWanted(KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow())
-        && Taskbar.isTaskbarSupported()
-        && Taskbar.getTaskbar().isSupported(Taskbar.Feature.USER_ATTENTION_WINDOW)) {
-      Taskbar.getTaskbar().requestWindowUserAttention(this);
+    if (ClientSetting.alertOnMyTurn.getSetting()) {
+      WindowAttention.request(this);
     }
-  }
-
-  /** Whether the settings want the alert and no window of TripleA is the active one. */
-  @VisibleForTesting
-  static boolean isAlertWanted(final @Nullable Window activeWindow) {
-    return ClientSetting.alertOnMyTurn.getSetting() && activeWindow == null;
   }
 
   private String getUnitInfo() {
@@ -2162,10 +2213,11 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   }
 
   /**
-   * Pans the map while an arrow key is held using a fixed-rate animation timer, so motion is smooth
-   * regardless of the operating system's key-repeat rate. A {@code keyPressed}-driven pan instead
-   * follows the OS key-repeat cadence — a long initial delay then chunky, uneven repeats — which
-   * reads as jagged jumps; the fixed-rate timer decouples motion from that cadence.
+   * Pans the map while Shift and an arrow key are held (the arrow keys alone move the map's
+   * keyboard cursor) using a fixed-rate animation timer, so motion is smooth regardless of the
+   * operating system's key-repeat rate. A {@code keyPressed}-driven pan instead follows the OS
+   * key-repeat cadence — a long initial delay then chunky, uneven repeats — which reads as jagged
+   * jumps; the fixed-rate timer decouples motion from that cadence.
    *
    * <p>Holding two arrow keys pans diagonally. The Ctrl multiplier from {@link
    * #computeScrollSpeed()} still applies and takes effect live while held.
@@ -2190,7 +2242,8 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     public void keyPressed(final KeyEvent e) {
       isCtrlPressed = e.isControlDown();
       final int keyCode = e.getKeyCode();
-      if (!isArrowKey(keyCode)) {
+      // the arrow keys alone move the map's keyboard cursor
+      if (!e.isShiftDown() || !isArrowKey(keyCode)) {
         return;
       }
       pendingRelease.remove(keyCode);
@@ -2257,10 +2310,12 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     }
 
     private boolean isArrowKey(final int keyCode) {
-      return keyCode == KeyEvent.VK_UP
-          || keyCode == KeyEvent.VK_DOWN
-          || keyCode == KeyEvent.VK_LEFT
-          || keyCode == KeyEvent.VK_RIGHT;
+      return Stream.of(
+              Hotkey.SCROLL_MAP_UP,
+              Hotkey.SCROLL_MAP_DOWN,
+              Hotkey.SCROLL_MAP_LEFT,
+              Hotkey.SCROLL_MAP_RIGHT)
+          .anyMatch(hotkey -> hotkey.getKey().getInputEventCode() == keyCode);
     }
 
     /**
@@ -2484,7 +2539,6 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
             SwingAction.invokeAndWait(
                 () -> {
                   uiContext.setCurrentPlayer(player);
-                  bottomBar.updateFromCurrentPlayer();
                   if (inGame.compareAndSet(false, true)) {
                     showGameOffEdt();
                   }

@@ -25,7 +25,7 @@ final class ClientSettingSwingUiBindingTest {
     ClientSetting.resetPreferences();
   }
 
-  @DisplayName("Every section of the settings window has settings")
+  @DisplayName("Every section of the settings window but Hotkeys has settings")
   @Test
   void everySectionHasSettings() {
     final List<SettingType> usedSections =
@@ -35,8 +35,11 @@ final class ClientSettingSwingUiBindingTest {
             .toList();
 
     assertThat(usedSections)
-        .as("an empty section would be a tab without content")
-        .containsExactlyInAnyOrder(SettingType.values());
+        .as("an empty section would be a tab without content; Hotkeys lists the hotkeys instead")
+        .containsExactlyInAnyOrder(
+            Arrays.stream(SettingType.values())
+                .filter(type -> type != SettingType.HOTKEYS)
+                .toArray(SettingType[]::new));
   }
 
   @DisplayName("Sound and chat times, before only in the menus of a game, are in Settings")
@@ -102,6 +105,7 @@ final class ClientSettingSwingUiBindingTest {
             "Graphics",
             "Audio",
             "Controls",
+            "Hotkeys",
             "Online & multiplayer",
             "Advanced");
     assertThat(

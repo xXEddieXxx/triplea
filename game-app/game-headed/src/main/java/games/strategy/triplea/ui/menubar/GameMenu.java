@@ -51,14 +51,8 @@ final class GameMenu {
   @AllArgsConstructor(access = AccessLevel.PRIVATE)
   @Getter
   public enum Mnemonic {
-    SHOW_GAME(KeyCode.G),
-    SHOW_HISTORY(KeyCode.H),
-    // 'H' hides an app on macOS
-    SHOW_HISTORY_MAC(KeyCode.Y),
     GAME_OPTIONS(KeyCode.O),
     SHOW_VERIFIED_DICE(KeyCode.V),
-    BATTLE_CALCULATOR(KeyCode.B),
-    ENABLE_EDIT_MODE(KeyCode.E),
     SHOW_DICE_STATS(KeyCode.D),
     ROLL_DICE(KeyCode.R),
     GAME_STATISTICS(KeyCode.A);
@@ -113,14 +107,23 @@ final class GameMenu {
   }
 
   /**
-   * Opens the settings on a section, eg In game from the quick bar, and shows what they changed in
-   * the game: the map redrawn if its look changed, the comment log shown or hidden, the status bar
-   * with or without the zoom and the units of the territory under the mouse.
+   * Opens the settings on a section, eg In game from the quick bar, as a page of the game window in
+   * place of the game, and, once they are left, shows what they changed in the game: the map
+   * redrawn if its look changed, the comment log shown or hidden, the status bar with or without
+   * the zoom and the units of the territory under the mouse.
    */
   static void showSettings(final TripleAFrame frame, final SettingType section) {
     final List<Object> mapLook = mapLook();
     final boolean commentLog = ClientSetting.showCommentLog.getValueOrThrow();
-    ClientSetting.showSettingsWindow(frame, section, MapViewSettings.of(frame));
+    ClientSetting.showSettingsPage(
+        frame.getPages(),
+        section,
+        MapViewSettings.of(frame),
+        () -> applyChangedSettings(frame, mapLook, commentLog));
+  }
+
+  private static void applyChangedSettings(
+      final TripleAFrame frame, final List<Object> mapLook, final boolean commentLog) {
     if (!mapLook.equals(mapLook())) {
       // rebuilds every tile, relief included
       frame.getMapPanel().resetMap();

@@ -75,6 +75,30 @@ public final class GameDataManager {
   }
 
   public static Optional<GameData> loadGameUncompressed(final InputStream is) {
+    try {
+      return Optional.of(readGame(is));
+    } catch (final Exception e) {
+      log.warn(
+          "Error loading save game, saved version might not be compatible with current engine.", e);
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Loads a save as {@link #loadGame(Path)} does, but leaves it to the caller what to tell the
+   * player when it cannot be read: it logs nothing, so no dialog shows, eg for a preview of saves.
+   *
+   * @throws IOException If the file cannot be read or is no save of this version, also when the
+   *     read game data fails to set itself up (a runtime exception, as the cause).
+   */
+  public static GameData loadGameOrThrow(final Path file) throws IOException {
+    try (InputStream fis = Files.newInputStream(file);
+        InputStream is = new GZIPInputStream(new BufferedInputStream(fis))) {
+      return readGame(is);
+    }
+  }
+
+  private static GameData readGame(final InputStream is) throws IOException {
     try (ObjectInputStream input = new ObjectInputStream(is)) {
       // read Version object (unused)
       input.readObject();
@@ -82,11 +106,13 @@ public final class GameDataManager {
       data.postDeSerialize();
       loadDelegates(input, data);
       data.fixUpNullPlayersInDelegates();
-      return Optional.of(data);
-    } catch (final Exception e) {
-      log.warn(
-          "Error loading save game, saved version might not be compatible with current engine.", e);
-      return Optional.empty();
+      return data;
+    } catch (final ClassNotFoundException | ClassCastException e) {
+      throw new IOException("Not a save of this version", e);
+    } catch (final RuntimeException e) {
+      // eg postDeSerialize or a delegate's loadState on data they do not expect: one checked
+      // failure
+      throw new IOException("The save cannot be read", e);
     }
   }
 

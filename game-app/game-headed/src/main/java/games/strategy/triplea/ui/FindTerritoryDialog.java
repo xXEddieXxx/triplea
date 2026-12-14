@@ -3,18 +3,18 @@ package games.strategy.triplea.ui;
 import games.strategy.engine.data.Territory;
 import games.strategy.triplea.ui.panels.map.MapPanel;
 import java.awt.Point;
+import java.awt.event.KeyEvent;
 import java.util.Collection;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
-import javax.swing.SwingUtilities;
+import javax.swing.KeyStroke;
 import org.triplea.swing.JButtonBuilder;
 import org.triplea.swing.JComboBoxBuilder;
 import org.triplea.swing.jpanel.JPanelBuilder;
-import org.triplea.swing.key.binding.KeyCode;
-import org.triplea.swing.key.binding.SwingKeyBinding;
 
 final class FindTerritoryDialog extends JDialog {
   private static final long serialVersionUID = -1601616824595826610L;
@@ -66,16 +66,15 @@ final class FindTerritoryDialog extends JDialog {
                     .build())
             .build());
     pack();
-    setLocation(getInitialLocation());
+    // tools open in the middle of the game window
+    setLocationRelativeTo(owner);
 
-    SwingKeyBinding.addKeyBinding(this, KeyCode.ESCAPE, () -> close(Result.CANCEL));
-  }
-
-  private Point getInitialLocation() {
-    final Point point = mapPanel.getLocation();
-    SwingUtilities.convertPointToScreen(point, mapPanel);
-    point.translate(20, 20);
-    return point;
+    // not SwingKeyBinding: it stays silent while a text field has focus, here always the search's
+    getRootPane()
+        .registerKeyboardAction(
+            e -> close(Result.CANCEL),
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW);
   }
 
   void open() {

@@ -1,26 +1,21 @@
 package games.strategy.triplea.odds.calculator;
 
 import games.strategy.engine.data.GameData;
-import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Territory;
-import games.strategy.engine.data.Unit;
-import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.ui.TripleAFrame;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.Point;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
-import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.WindowAdapterFactory;
 import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
@@ -31,7 +26,6 @@ import org.triplea.swing.key.binding.SwingKeyBinding;
  */
 public class BattleCalculatorDialog extends JDialog {
   private static final long serialVersionUID = -7625420355087851930L;
-  private static Point lastPosition;
   private static final List<BattleCalculatorDialog> instances = new ArrayList<>();
   private final BattleCalculatorPanel panel;
 
@@ -49,6 +43,11 @@ public class BattleCalculatorDialog extends JDialog {
    */
   public static void show(
       final TripleAFrame taFrame, @Nullable final Territory territory, final GameData data) {
+    open(taFrame, territory, data);
+  }
+
+  private static BattleCalculatorDialog open(
+      final TripleAFrame taFrame, @Nullable final Territory territory, final GameData data) {
     // Note: The data param may not be the same as taFrame.getGame().getData() as GameData gets
     // cloned when showing history with a different History instance that doesn't correspond to
     // what's shown.
@@ -56,6 +55,8 @@ public class BattleCalculatorDialog extends JDialog {
         new BattleCalculatorPanel(data, taFrame.getUiContext(), territory);
     final BattleCalculatorDialog dialog = new BattleCalculatorDialog(panel, taFrame);
     dialog.pack();
+    // the newest dialog at once, not only once the window system activates it
+    instances.add(dialog);
 
     dialog.addWindowListener(
         WindowAdapterFactory.activatedAndClosed(
@@ -90,12 +91,8 @@ public class BattleCalculatorDialog extends JDialog {
           dialog.dispose();
         });
     dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-    if (lastPosition == null) {
-      dialog.setLocationRelativeTo(taFrame);
-    } else {
-      dialog.setLocation(lastPosition);
-    }
-    dialog.setLocationRelativeTo(null); // center on screen
+    // tools open in the middle of the game window
+    dialog.setLocationRelativeTo(taFrame);
     dialog.setVisible(true);
     // On some desktop environments, there is an odd behaviour: The new battle calculator dialog is
     // not put at the front if the last user-interaction was to move the window of an already
@@ -106,64 +103,63 @@ public class BattleCalculatorDialog extends JDialog {
     // Tested with Cinnamon Desktop 4.8.5.
     SwingUtilities.invokeLater(dialog::toFront);
     taFrame.getUiContext().addShutdownWindow(dialog);
+    return dialog;
   }
 
-  private static void adjustBattleCalculatorPanel(
-      final Territory t, Consumer<BattleCalculatorPanel> battleCalculatorPanelConsumer) {
-    if (instances.isEmpty() || t == null) {
+  /**
+   * Adds the attacking units in {@code territory} to the newest battle calculator; with none open,
+   * opens one for the territory first, which already holds its attackers if there are any.
+   */
+  public static void addAttackers(
+      final TripleAFrame taFrame, @Nullable final Territory territory, final GameData data) {
+    addUnits(
+        taFrame,
+        territory,
+        data,
+        BattleCalculatorPanel::hasAttackingUnits,
+        panel -> panel.addAttackersFrom(territory),
+        "attack");
+  }
+
+  /**
+   * Adds the defending units in {@code territory} to the newest battle calculator; with none open,
+   * opens one for the territory first, which already holds its defenders if there are any.
+   */
+  public static void addDefenders(
+      final TripleAFrame taFrame, @Nullable final Territory territory, final GameData data) {
+    addUnits(
+        taFrame,
+        territory,
+        data,
+        BattleCalculatorPanel::hasDefendingUnits,
+        panel -> panel.addDefendersFrom(territory),
+        "defend");
+  }
+
+  private static void addUnits(
+      final TripleAFrame taFrame,
+      @Nullable final Territory territory,
+      final GameData data,
+      final Predicate<BattleCalculatorPanel> sideHasUnits,
+      final Predicate<BattleCalculatorPanel> addUnits,
+      final String role) {
+    if (territory == null) {
       return;
     }
-
-    final BattleCalculatorDialog currentDialog = instances.get(instances.size() - 1);
-    battleCalculatorPanelConsumer.accept(currentDialog.panel);
-    currentDialog.pack();
-  }
-
-  public static void addAttackers(final Territory t) {
-    adjustBattleCalculatorPanel(
-        t,
-        panel -> {
-          // if there are no units set on the battle calculator panel yet,
-          // then we'll determine the attacker to be the defender's enemy player
-          // with the most units in the selected territory.
-          if (panel.hasAttackingUnits()) {
-            panel.addAttackingUnits(t.getMatches(Matches.unitIsOwnedBy(panel.getAttacker())));
-          } else {
-            // Find possible attacker (enemy) units for the current defender.
-            final List<Unit> units =
-                t.getUnitCollection().stream()
-                    .filter(Matches.enemyUnit(panel.getDefender()))
-                    .toList();
-
-            if (!units.isEmpty()) {
-              // Count how many units each one has and find the max to update the panel
-              final IntegerMap<GamePlayer> unitCountMap = new IntegerMap<>(units, Unit::getOwner);
-              final GamePlayer newAttacker = unitCountMap.maxKey();
-              final List<Unit> attackingUnits =
-                  units.stream().filter(Matches.unitIsOwnedBy(newAttacker)).toList();
-              panel.setAttackerWithUnits(newAttacker, attackingUnits);
-            }
-          }
-        });
-  }
-
-  public static void addDefenders(final Territory t) {
-    adjustBattleCalculatorPanel(
-        t,
-        panel -> {
-          // if there are no units added to the dialog, then we'll automatically
-          // select the defending side to match any unit in the current territory
-          if (!panel.hasAttackingUnits() && !panel.hasDefendingUnits()) {
-            final Optional<GamePlayer> defender =
-                t.getUnitCollection().stream().map(Unit::getOwner).findAny();
-            defender.ifPresent(
-                gamePlayer ->
-                    panel.setDefenderWithUnits(
-                        gamePlayer, t.getMatches(Matches.alliedUnit(gamePlayer))));
-          } else {
-            panel.addDefendingUnits(t.getMatches(Matches.alliedUnit(panel.getDefender())));
-          }
-        });
+    final boolean opened = instances.isEmpty();
+    final BattleCalculatorDialog dialog =
+        opened ? open(taFrame, territory, data) : instances.getLast();
+    // a calculator opened for the territory has loaded its units already: do not add them twice
+    final boolean added =
+        (opened && sideHasUnits.test(dialog.panel)) || addUnits.test(dialog.panel);
+    dialog.pack();
+    if (!added) {
+      JOptionPane.showMessageDialog(
+          dialog,
+          "No units in " + territory.getName() + " can " + role + " in this battle.",
+          "Battle calculator",
+          JOptionPane.INFORMATION_MESSAGE);
+    }
   }
 
   @Override
@@ -174,6 +170,5 @@ public class BattleCalculatorDialog extends JDialog {
 
   private static synchronized void disposeInstance(BattleCalculatorDialog currentDialog) {
     instances.remove(currentDialog);
-    lastPosition = new Point(currentDialog.getLocation());
   }
 }

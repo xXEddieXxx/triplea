@@ -2,6 +2,7 @@ package org.triplea.swing;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import java.awt.Color;
 import java.awt.Component;
@@ -252,51 +253,84 @@ public final class SwingComponents {
   }
 
   public static void newMessageDialog(final Component parent, final String msg) {
-    showDialog(
-        parent, msg, UIManager.getString("OptionPane.messageDialogTitle", parent.getLocale()));
+    newMessageDialog(SWING_DIALOGS, parent, msg);
+  }
+
+  @VisibleForTesting
+  static void newMessageDialog(
+      final MessageDialogs dialogs, final Component parent, final String msg) {
+    show(
+        dialogs,
+        parent,
+        UIManager.getString("OptionPane.messageDialogTitle", parent.getLocale()),
+        msg,
+        JOptionPane.INFORMATION_MESSAGE);
   }
 
   public static void showDialog(final Component parent, final String title, final String message) {
-    showMessage(parent, message, title, JOptionPane.INFORMATION_MESSAGE);
-  }
-
-  private static void showMessage(
-      final Component parentWindow,
-      final String title,
-      final String message,
-      @MagicConstant(
-              intValues = {
-                JOptionPane.ERROR_MESSAGE,
-                JOptionPane.INFORMATION_MESSAGE,
-                JOptionPane.WARNING_MESSAGE,
-                JOptionPane.QUESTION_MESSAGE,
-                JOptionPane.PLAIN_MESSAGE
-              })
-          int messageType) {
-    SwingUtilities.invokeLater(
-        () -> JOptionPane.showMessageDialog(parentWindow, message, title, messageType));
+    show(SWING_DIALOGS, parent, title, message, JOptionPane.INFORMATION_MESSAGE);
   }
 
   public static void showWarning(
       final Component parentWindow, final String title, final String message) {
-    showMessage(parentWindow, message, title, JOptionPane.WARNING_MESSAGE);
+    show(SWING_DIALOGS, parentWindow, title, message, JOptionPane.WARNING_MESSAGE);
   }
 
   public static void showError(
       final Component parentWindow, final String title, final String message) {
-    showMessage(parentWindow, message, title, JOptionPane.ERROR_MESSAGE);
+    show(SWING_DIALOGS, parentWindow, title, message, JOptionPane.ERROR_MESSAGE);
   }
+
+  /** The title in the title bar, the message in the window. */
+  @VisibleForTesting
+  static void show(
+      final MessageDialogs dialogs,
+      final Component parent,
+      final String title,
+      final String message,
+      final int messageType) {
+    dialogs.show(parent, message, title, messageType);
+  }
+
+  /** Shows a message dialog; tests pass their own to see what would be shown. */
+  @FunctionalInterface
+  interface MessageDialogs {
+    void show(
+        Component parent,
+        Object message,
+        String title,
+        @MagicConstant(
+                intValues = {
+                  JOptionPane.ERROR_MESSAGE,
+                  JOptionPane.INFORMATION_MESSAGE,
+                  JOptionPane.WARNING_MESSAGE,
+                  JOptionPane.QUESTION_MESSAGE,
+                  JOptionPane.PLAIN_MESSAGE
+                })
+            int messageType);
+  }
+
+  private static final MessageDialogs SWING_DIALOGS =
+      (parent, message, title, messageType) ->
+          SwingUtilities.invokeLater(
+              () -> JOptionPane.showMessageDialog(parent, message, title, messageType));
 
   /** Displays a pop-up dialog with clickable HTML links. */
   public static void showDialogWithLinks(final DialogWithLinksParams params) {
+    showDialogWithLinks(SWING_DIALOGS, params);
+  }
+
+  @VisibleForTesting
+  static void showDialogWithLinks(
+      final MessageDialogs dialogs, final DialogWithLinksParams params) {
     final JEditorPane editorPane = new JEditorPaneWithClickableLinks(params.dialogText);
 
     final JPanel messageToShow = new JPanelBuilder().border(10).add(editorPane).build();
 
     // parentComponent == null to avoid pop-up from appearing behind other windows
-    showMessage(
+    dialogs.show(
         null,
-        messageToShow.toString(),
+        messageToShow,
         params.title,
         Optional.ofNullable(params.dialogType).orElse(DialogWithLinksTypes.INFO).optionPaneFlag);
   }

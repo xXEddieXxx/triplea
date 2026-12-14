@@ -1,5 +1,6 @@
 package games.strategy.engine.posted.game.pbf;
 
+import games.strategy.engine.posted.game.pbf.NodeBbForum.BotProtection;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.http.Header;
@@ -14,7 +15,9 @@ import org.triplea.config.product.ProductVersionReader;
  *
  * <p>Each client carries a {@code User-Agent: triplea/<version>} default header identifying TripleA
  * so legitimate forum traffic can be distinguished from anonymous bot traffic by the forum's WAF
- * (e.g. for whitelisting via a Cloudflare rule).
+ * (e.g. for whitelisting via a Cloudflare rule). A forum whose Cloudflare rule asks for the cookie
+ * of its proof-of-life plugin gets it with every request ({@link Builder#botProtection}). No client
+ * follows a redirect, so a session or token never leaves the forum.
  *
  * <p>Usage:
  *
@@ -25,6 +28,8 @@ import org.triplea.config.product.ProductVersionReader;
  * </pre>
  */
 final class NodeBbHttpClients {
+  private static final String PROOF_OF_LIFE_COOKIE = "nbb_human=1";
+
   private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
 
   /** Long enough for a save game going up to the forum, which answers once it has it all. */
@@ -36,11 +41,28 @@ final class NodeBbHttpClients {
     return new Builder();
   }
 
+  /** A builder for requests to the forum at the address, with the cookies that forum asks for. */
+  static Builder builderFor(final String forumUrl) {
+    return builder().botProtection(botProtectionAt(forumUrl));
+  }
+
+  /** The bot protection of the known forum at the address; none for another address. */
+  static BotProtection botProtectionAt(final String forumUrl) {
+    return NodeBbForum.ofUrl(forumUrl).map(NodeBbForum::botProtection).orElse(BotProtection.NONE);
+  }
+
   static final class Builder {
     private String bearerToken;
     private String sessionCookie;
+    private BotProtection botProtection = BotProtection.NONE;
 
     private Builder() {}
+
+    /** Sends what the forum's bot protection asks for, see {@link BotProtection}. */
+    Builder botProtection(final BotProtection botProtection) {
+      this.botProtection = botProtection;
+      return this;
+    }
 
     Builder bearerToken(final String bearerToken) {
       this.bearerToken = bearerToken;
@@ -60,8 +82,15 @@ final class NodeBbHttpClients {
       if (bearerToken != null) {
         headers.add(new BasicHeader("Authorization", "Bearer " + bearerToken));
       }
+      final List<String> cookies = new ArrayList<>();
       if (sessionCookie != null) {
-        headers.add(new BasicHeader("Cookie", "express.sid=" + sessionCookie));
+        cookies.add("express.sid=" + sessionCookie);
+      }
+      if (botProtection == BotProtection.PROOF_OF_LIFE_COOKIE) {
+        cookies.add(PROOF_OF_LIFE_COOKIE);
+      }
+      if (!cookies.isEmpty()) {
+        headers.add(new BasicHeader("Cookie", String.join("; ", cookies)));
       }
       return HttpClients.custom()
           .setDefaultHeaders(headers)
@@ -74,6 +103,8 @@ final class NodeBbHttpClients {
                   .setSocketTimeout(READ_TIMEOUT_MILLIS)
                   .build())
           .disableCookieManagement()
+          // the session, token and cookies go to the forum alone, never to where it redirects
+          .disableRedirectHandling()
           .build();
     }
   }

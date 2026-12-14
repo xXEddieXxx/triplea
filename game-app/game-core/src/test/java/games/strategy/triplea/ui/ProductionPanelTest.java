@@ -17,10 +17,13 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.image.ResourceImageFactory;
 import games.strategy.ui.ScrollableTextField;
+import java.awt.BorderLayout;
 import java.lang.reflect.Field;
 import java.util.Set;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -42,6 +45,21 @@ final class ProductionPanelTest {
     panel.gamePlayer = player;
     panel.data = gameData;
     return panel;
+  }
+
+  @Test
+  @DisplayName("Done is at the right end of the footer, apart from the totals and the legend")
+  void doneAtTheRightOfTheFooter() {
+    final ProductionPanel panel = givenProductionPanel();
+    panel.done = new JButton("Done");
+
+    final JPanel footer = panel.newFooter();
+
+    final BorderLayout layout = (BorderLayout) footer.getLayout();
+    assertThat(layout.getLayoutComponent(BorderLayout.EAST))
+        .as("the main button of the window, not between the totals and the legend")
+        .isSameAs(panel.done);
+    assertThat(layout.getHgap()).as("room between the footer's parts").isPositive();
   }
 
   private UnitType givenLimitedUnitType(final String name, final int maxBuiltPerPlayer) {

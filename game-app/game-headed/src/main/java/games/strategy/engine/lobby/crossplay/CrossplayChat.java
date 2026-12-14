@@ -7,6 +7,7 @@ import games.strategy.engine.lobby.crossplay.CrossplayClient.ChatMessage;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.ChatRead;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Report;
 import games.strategy.engine.lobby.crossplay.CrossplayClient.Username;
+import games.strategy.engine.lobby.crossplay.CrossplaySocket.Listener;
 import games.strategy.engine.lobby.crossplay.CrossplayUi.Glyph;
 import games.strategy.engine.lobby.crossplay.CrossplayUi.Surface;
 import games.strategy.engine.lobby.crossplay.CrossplayUi.Tone;
@@ -119,6 +120,7 @@ final class CrossplayChat extends JPanel {
   private final JLabel fold = new JLabel();
   private final Timer muteEnd = new Timer(0, e -> showInput());
   private final boolean folding;
+  private final transient Listener listener = this::received;
 
   /** The messages of the open channel by id: oldest first and none twice. */
   private final transient NavigableMap<Long, ChatMessage> messages = new TreeMap<>();
@@ -175,7 +177,7 @@ final class CrossplayChat extends JPanel {
     }
     add(body, BorderLayout.CENTER);
 
-    socket.addListener(this::received);
+    socket.addListener(listener);
     close();
     // the sign-in told a mute; later ones come as a notice over the socket
     muteUntil(session.mutedUntil().orElse(0L));
@@ -388,6 +390,12 @@ final class CrossplayChat extends JPanel {
   void close() {
     showChannel("", "");
     setVisible(!folding);
+  }
+
+  /** The chat is not needed any more, eg its board closed: it stops listening to the socket. */
+  void dispose() {
+    close();
+    socket.removeListener(listener);
   }
 
   private void showChannel(final String shown, final String hint) {

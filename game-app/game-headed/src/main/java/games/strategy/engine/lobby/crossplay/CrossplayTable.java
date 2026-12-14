@@ -21,6 +21,7 @@ import games.strategy.triplea.TripleAPlayer;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.display.TripleADisplay;
+import java.awt.Frame;
 import java.awt.SecondaryLoop;
 import java.awt.Toolkit;
 import java.util.Collection;
@@ -28,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +43,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import javax.annotation.Nullable;
+import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 
@@ -63,6 +66,7 @@ final class CrossplayTable {
   private final CrossplaySocket socket;
   private final String gameId;
   private final Set<String> nations;
+  private final JComponent underBoard;
   private final Consumer<String> problem;
   private final Runnable closedTable;
   private final Listener listener = this::received;
@@ -98,10 +102,12 @@ final class CrossplayTable {
       final CrossplaySession session,
       final CrossplaySocket socket,
       final Game game,
+      final JComponent underBoard,
       final Consumer<String> problem,
       final Runnable closedTable) {
     this.session = session;
     this.socket = socket;
+    this.underBoard = underBoard;
     this.problem = problem;
     this.closedTable = closedTable;
     gameId = game.id();
@@ -116,6 +122,7 @@ final class CrossplayTable {
    * Opens a running game on TripleA's board, in the background; the question that is open for the
    * player is asked at once.
    *
+   * @param underBoard A bar across the bottom of the board's window, eg the game's chat.
    * @param problem Gets what went wrong, on the event thread, eg a map that is not installed.
    * @param closedTable Runs on the event thread when the board is gone.
    */
@@ -123,9 +130,11 @@ final class CrossplayTable {
       final CrossplaySession session,
       final CrossplaySocket socket,
       final Game game,
+      final JComponent underBoard,
       final Consumer<String> problem,
       final Runnable closedTable) {
-    final CrossplayTable table = new CrossplayTable(session, socket, game, problem, closedTable);
+    final CrossplayTable table =
+        new CrossplayTable(session, socket, game, underBoard, problem, closedTable);
     socket.addListener(table.listener);
     final JsonObject pending = socket.openQuestion(game.id()).orElse(null);
     table.sync.execute(
@@ -143,6 +152,23 @@ final class CrossplayTable {
     left();
   }
 
+  /**
+   * Brings an open board to the front, eg Play clicked again; one still loading comes on its own.
+   */
+  void toFront() {
+    Optional.ofNullable(board)
+        .ifPresent(
+            shown ->
+                SwingUtilities.invokeLater(
+                    () -> {
+                      // a minimized board opens again
+                      shown
+                          .frame()
+                          .setExtendedState(shown.frame().getExtendedState() & ~Frame.ICONIFIED);
+                      shown.frame().toFront();
+                    }));
+  }
+
   /** Off the event thread: the latest save, on a new board. */
   private void start() {
     try {
@@ -158,7 +184,8 @@ final class CrossplayTable {
       final ClientGame game =
           new ClientGame(shown, players, Map.of(), messengers, ClientNetworkBridge.NO_OP_SENDER);
       final TripleAFrame frame =
-          TripleAFrame.create(game, new LocalPlayers(players), null, this::left);
+          // a board opened again takes the bar from the one before
+          TripleAFrame.create(game, new LocalPlayers(players), underBoard, this::left);
       final CrossplayBridge bridge =
           new CrossplayBridge(game, this::latest, this::undo, this::placeable);
       board =

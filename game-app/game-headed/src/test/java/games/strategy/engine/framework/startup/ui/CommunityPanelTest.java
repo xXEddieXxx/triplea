@@ -85,7 +85,6 @@ final class CommunityPanelTest {
             List::of,
             List::of,
             List::of,
-            Optional::empty,
             Optional::empty));
   }
 }

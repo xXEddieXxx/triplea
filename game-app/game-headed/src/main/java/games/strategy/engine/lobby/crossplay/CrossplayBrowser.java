@@ -101,6 +101,9 @@ final class CrossplayBrowser extends JPanel {
   private static final int THUMB_SIZE = 52;
   private static final int GAP = 8;
 
+  /** A game open on TripleA's board, with the chat across the bottom of its window. */
+  private record Board(CrossplayTable table, CrossplayChat chat) {}
+
   /** Room below the last card, so that the round button never hides it. */
   private static final int ROOM_FOR_BUTTON = 80;
 
@@ -108,11 +111,12 @@ final class CrossplayBrowser extends JPanel {
   private final JTabbedPane tabs = new JTabbedPane();
 
   private final transient CrossplaySession session;
+  private final transient CrossplaySocket socket;
   private final transient Runnable refresh;
   private final transient Runnable signedOut;
   private final transient CrossplayMemory memory;
   // the open boards by game, on the event thread
-  private final transient Map<String, CrossplayTable> playing = new HashMap<>();
+  private final transient Map<String, Board> playing = new HashMap<>();
   private final transient CrossplayPlayerIcons icons;
   private final transient CrossplayProfiles profiles;
   private final transient MapPreviews previews = new MapPreviews(Size.ROW);
@@ -181,6 +185,7 @@ final class CrossplayBrowser extends JPanel {
       final Consumer<Path> viewSave) {
     super(new BorderLayout());
     this.session = session;
+    this.socket = socket;
     this.refresh = refresh;
     this.signedOut = signedOut;
     this.memory = memory;
@@ -199,7 +204,7 @@ final class CrossplayBrowser extends JPanel {
             this::showTabs,
             this::pictureUrl,
             viewSave,
-            game -> play(session, socket, game));
+            this::play);
 
     tabs.putClientProperty("JTabbedPane.tabAreaAlignment", "center");
     tabs.putClientProperty("JTabbedPane.minimumTabWidth", 130);
@@ -210,7 +215,7 @@ final class CrossplayBrowser extends JPanel {
     // the lobby's chat stays at the bottom whichever tab is shown
     final JPanel tabsPage = new JPanel(new BorderLayout());
     tabsPage.add(tabs, BorderLayout.CENTER);
-    tabsPage.add(CrossplayUi.centered(withBottomRoom(lobbyChat)), BorderLayout.SOUTH);
+    tabsPage.add(CrossplayUi.newBottomBar(lobbyChat), BorderLayout.SOUTH);
     content.add(tabsPage, TABS_PAGE);
     gamePage = newSubPage(CrossplayUi.newTitle("Online game"), gamePanel);
     chatPage = newSubPage(chatTitle, CrossplayUi.centered(withBottomRoom(privateChat)));
@@ -355,21 +360,41 @@ final class CrossplayBrowser extends JPanel {
         && !text.getText().isEmpty());
   }
 
-  /** Opens a running game on TripleA's board; a game whose board is open already stays as it is. */
-  private void play(final CrossplaySession session, final CrossplaySocket socket, final Game game) {
-    if (playing.containsKey(game.id())) {
+  /**
+   * Opens a running game on TripleA's board, with the game's chat as a bar at the bottom; a game
+   * whose board is open already comes to the front.
+   */
+  private void play(final Game game) {
+    final Board open = playing.get(game.id());
+    if (open != null) {
+      open.table().toFront();
       return;
     }
-    playing.put(
-        game.id(),
-        CrossplayTable.open(
-            session,
-            socket,
-            game,
-            why ->
-                JOptionPane.showMessageDialog(
-                    this, why, "The board could not open", JOptionPane.WARNING_MESSAGE),
-            () -> playing.remove(game.id())));
+    final CrossplayChat chat =
+        CrossplayChat.newFolded(session, socket, icons, profiles::showProfile);
+    chat.open("game:" + game.id());
+    try {
+      playing.put(
+          game.id(),
+          new Board(
+              CrossplayTable.open(
+                  session,
+                  socket,
+                  game,
+                  CrossplayUi.newBottomBar(chat),
+                  why ->
+                      JOptionPane.showMessageDialog(
+                          this, why, "The board could not open", JOptionPane.WARNING_MESSAGE),
+                  () -> {
+                    playing.remove(game.id());
+                    chat.dispose();
+                  }),
+              chat));
+    } catch (final RuntimeException e) {
+      // no board that would end the chat
+      chat.dispose();
+      throw e;
+    }
   }
 
   /** A game the player created or joined opens at once. */
@@ -511,7 +536,7 @@ final class CrossplayBrowser extends JPanel {
   /** The sign-in ended: the windows opened from here close, the boards too (their socket ends). */
   void close() {
     profiles.close();
-    List.copyOf(playing.values()).forEach(CrossplayTable::leave);
+    List.copyOf(playing.values()).forEach(board -> board.table().leave());
   }
 
   /** Shows the lists as the server sent them last. */
@@ -681,7 +706,18 @@ final class CrossplayBrowser extends JPanel {
     final JButton more =
         CrossplayUi.newIconButton(Glyph.MORE, "More for " + CrossplayCards.title(game));
     more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
-    card.add(CrossplayUi.centeredVertically(more), BorderLayout.EAST);
+    if (CrossplayCards.RUNNING.equals(game.status()) && CrossplayCards.hasSeat(game, player)) {
+      // straight onto the board, as the app's tap on a game: the page is one click away
+      final JButton play = new JButton("Play");
+      play.setToolTipText("Open " + CrossplayCards.title(game) + " on TripleA's map");
+      if (myTurn) {
+        LookAndFeel.setPrimaryButtonStyle(play);
+      }
+      play.addActionListener(e -> play(game));
+      card.add(CrossplayUi.centeredVertically(newButtonRow(play, more)), BorderLayout.EAST);
+    } else {
+      card.add(CrossplayUi.centeredVertically(more), BorderLayout.EAST);
+    }
     final JLabel statusLabel = CrossplayUi.newText(status);
     // color and a trophy, so the outcome never depends on color alone
     if ("Won".equals(result)) {
@@ -1057,5 +1093,6 @@ final class CrossplayBrowser extends JPanel {
     gamePanel.iconsChanged();
     lobbyChat.iconsChanged();
     privateChat.iconsChanged();
+    playing.values().forEach(board -> board.chat().iconsChanged());
   }
 }

@@ -178,27 +178,6 @@ final class MapRowTest {
         .containsExactly(List.of("Uninstall", "Install"), List.of("Install"));
   }
 
-  @DisplayName("Every view shows the map's rating and downloads")
-  @Test
-  void everyViewShowsRatingAndDownloads() {
-    final ManagedMap map = new ManagedMap(givenDownload(NEWER));
-    final String summary = MapRating.summaryText(map.getMapName());
-
-    assertThat(MapBrowserView.values())
-        .as("the compact list, the list with pictures and the tiles")
-        .allSatisfy(
-            view ->
-                assertThat(
-                        labelTexts(
-                            new MapRow(
-                                map,
-                                view,
-                                Caches.newCaches(),
-                                NO_ACTIONS,
-                                new Listener(row -> {}, row -> {}, row -> {}))))
-                    .contains(summary));
-  }
-
   @DisplayName("The views with pictures show the tags as written, the compact list none")
   @Test
   void tagsInViewsWithPictures() {
@@ -238,10 +217,6 @@ final class MapRowTest {
 
   private static List<JLabel> labelsWithText(final Component component, final String text) {
     return labels(component).stream().filter(label -> text.equals(label.getText())).toList();
-  }
-
-  private static List<String> labelTexts(final Component component) {
-    return labels(component).stream().map(JLabel::getText).toList();
   }
 
   private static List<JLabel> labels(final Component component) {

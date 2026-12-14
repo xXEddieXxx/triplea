@@ -18,6 +18,8 @@ import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
@@ -304,6 +306,35 @@ final class CrossplayUi {
         };
     holder.add(content);
     return holder;
+  }
+
+  /**
+   * A bar across the whole width at the bottom of a window, under a line, with the content in the
+   * middle column, eg a folded chat: always in the same place, whatever is above it.
+   */
+  static JComponent newBottomBar(final JComponent content) {
+    final JPanel bar = new JPanel(new BorderLayout());
+    bar.setBorder(
+        BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(
+                1, 0, 0, 0, UIManager.getColor("Component.borderColor")),
+            BorderFactory.createEmptyBorder(6, 0, 6, 0)));
+    bar.add(centered(content));
+    // no empty bar: it shows while its content does, eg a chat only while a channel is open
+    bar.setVisible(content.isVisible());
+    content.addComponentListener(
+        new ComponentAdapter() {
+          @Override
+          public void componentShown(final ComponentEvent e) {
+            bar.setVisible(true);
+          }
+
+          @Override
+          public void componentHidden(final ComponentEvent e) {
+            bar.setVisible(false);
+          }
+        });
+    return bar;
   }
 
   /**

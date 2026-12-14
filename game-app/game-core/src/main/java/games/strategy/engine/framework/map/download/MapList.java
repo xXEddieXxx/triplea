@@ -40,17 +40,19 @@ import org.triplea.swing.SwingComponents;
 import org.triplea.swing.WrapLayout;
 
 /**
- * The maps of a tab of the maps window in the chosen order ({@link MapSort}) and view (compact
- * rows, rows with pictures or tiles), with the search, the sort, tag and view buttons above them
- * and the details of the selected map on the right. The first shown map is selected unless the
- * player clicked another; ctrl-click and shift-click select several maps, which the bar above the
- * maps installs or updates together. The search shows only the maps whose name or tags, eg the
- * category, contain the searched text, and that have the checked tags.
+ * The maps of a tab of the maps window by name in the chosen view (compact rows, rows with pictures
+ * or tiles), with the search, the tag and view buttons above them and the details of the selected
+ * map on the right. The first shown map is selected unless the player clicked another; ctrl-click
+ * and shift-click select several maps, which the bar above the maps installs or updates together.
+ * The search shows only the maps whose name or tags, eg the category, contain the searched text,
+ * and that have the checked tags.
  */
 final class MapList {
   // the share of the width the maps get; the details get the rest
   private static final double LIST_SHARE = 0.58;
   private static final String SELECTION_HINT = "Ctrl- or Shift-click to select several maps";
+  private static final Comparator<ManagedMap> BY_NAME =
+      Comparator.comparing(map -> map.getMapName().toLowerCase(Locale.ROOT));
 
   private final Supplier<List<ManagedMap>> maps;
   private final Caches previews;
@@ -69,7 +71,6 @@ final class MapList {
   // the bytes received of the running downloads, so rebuilt rows show them at once
   private final Map<String, Long> bytesByMapName = new HashMap<>();
   private MapBrowserView view;
-  private MapSort sort;
   private String searchedText = "";
   private Set<Tag> checkedTags = Set.of();
   // the row whose map the details show; rows are rebuilt on refresh, then the details are too
@@ -77,20 +78,18 @@ final class MapList {
 
   /**
    * @param maps The maps of the list; asked again on {@link #refresh()}.
-   * @param toolbar The search and the sort, tag and view buttons, shown above the maps.
+   * @param toolbar The search and the tag and view buttons, shown above the maps.
    */
   MapList(
       final Supplier<List<ManagedMap>> maps,
       final Caches previews,
       final Actions actions,
       final JComponent toolbar,
-      final MapBrowserView view,
-      final MapSort sort) {
+      final MapBrowserView view) {
     this.maps = maps;
     this.previews = previews;
     this.actions = actions;
     this.view = view;
-    this.sort = sort;
     details = new MapDetails(previews.details(), actions);
     emptyText.setAlignmentX(Component.LEFT_ALIGNMENT);
     emptyText.setBorder(BorderFactory.createEmptyBorder(24, 12, 0, 0));
@@ -146,7 +145,7 @@ final class MapList {
         // a refresh may have moved a selected map to the other tab
         .filter(Objects::nonNull)
         .map(MapRow::getMap)
-        .sorted(Comparator.comparing(map -> map.getMapName().toLowerCase(Locale.ROOT)))
+        .sorted(BY_NAME)
         .toList();
   }
 
@@ -191,12 +190,6 @@ final class MapList {
     refresh();
   }
 
-  /** Shows the maps in the order, eg after the player chose it; the selection stays. */
-  void sortBy(final MapSort newSort) {
-    sort = newSort;
-    refresh();
-  }
-
   /** Builds the rows again from the maps, eg after a map was installed or uninstalled. */
   void refresh() {
     rows.removeAll();
@@ -213,7 +206,7 @@ final class MapList {
     rows.add(emptyText);
     final Listener listener = new Listener(this::clicked, this::ctrlClicked, this::shiftClicked);
     maps.get().stream()
-        .sorted(sort.comparator())
+        .sorted(BY_NAME)
         .forEach(
             map -> {
               final MapRow row = new MapRow(map, view, previews, actions, listener);

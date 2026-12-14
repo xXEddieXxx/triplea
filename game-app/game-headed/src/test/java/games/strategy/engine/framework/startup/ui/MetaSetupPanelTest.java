@@ -27,8 +27,6 @@ import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +46,6 @@ final class MetaSetupPanelTest {
           List::of,
           List::of,
           List::of,
-          Optional::empty,
           Optional::empty);
 
   @TempDir Path savedGames;
@@ -142,9 +139,7 @@ final class MetaSetupPanelTest {
             tuple(false, true),
             tuple(false, true),
             tuple(false, true));
-    assertThat(
-            MetaSetupPanel.newMultiplayerEntries(
-                I18nEngineFramework.get(), model, () -> {}, new JPanel()))
+    assertThat(MetaSetupPanel.newMultiplayerEntries(I18nEngineFramework.get(), model, () -> {}))
         .as("the ways to play with others have no tool tips either")
         .allMatch(entry -> entry.getToolTipText() == null);
   }
@@ -170,9 +165,6 @@ final class MetaSetupPanelTest {
         .contains(
             text("startup.MetaSetupPanel.Multiplayer.Online").toUpperCase(Locale.ROOT),
             text("startup.MetaSetupPanel.Multiplayer.ByMessage").toUpperCase(Locale.ROOT));
-    assertThat(visibleOf(mainMenu, LobbyStatusPanel.class))
-        .as("the lobby's entry says how busy it is, as Multiplayer in the main menu does")
-        .hasSize(1);
   }
 
   @DisplayName("Play by forum opens the player's forum games, signed out with the sign-in")
@@ -244,23 +236,6 @@ final class MetaSetupPanelTest {
     assertThat(visibleOf(mainMenu, MenuFooter.class))
         .as("tip and version stay at the foot of the menu")
         .hasSize(1);
-  }
-
-  @DisplayName("Multiplayer shows how busy the lobby is, also in a small window")
-  @Test
-  void multiplayerShowsLobbyStatus() {
-    final MetaSetupPanel mainMenu = givenMenuOfSize(700, 600);
-
-    assertThat(visibleOf(mainMenu, LobbyStatusPanel.class).toList())
-        .as("the numbers say what the click on Multiplayer leads to, so they sit inside it")
-        .singleElement()
-        .satisfies(
-            status ->
-                assertThat(
-                        ((MenuEntry) SwingUtilities.getAncestorOfClass(MenuEntry.class, status))
-                            .getAccessibleContext()
-                            .getAccessibleName())
-                    .isEqualTo(text("startup.MetaSetupPanel.Multiplayer")));
   }
 
   @DisplayName("A large window shows the map of the day and both areas of the news band")

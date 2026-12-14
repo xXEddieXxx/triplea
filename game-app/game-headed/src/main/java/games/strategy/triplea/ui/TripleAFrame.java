@@ -221,6 +221,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   @Getter private UiContext uiContext;
   private final JPanel mapAndChatPanel;
   private final @Nullable ChatPanel chatPanel;
+  private final @Nullable JComponent underGame;
   private final CommentPanel commentPanel;
   private final JSplitPane chatSplit;
   private JSplitPane commentSplit;
@@ -303,8 +304,10 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
       final LocalPlayers players,
       final UiContext uiContext,
       @Nullable final Chat chat,
+      @Nullable final JComponent underGame,
       final Runnable clientLeftGame) {
     super("TripleA - " + game.getData().getGameName());
+    this.underGame = underGame;
     setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
     LookAndFeelSwingFrameListener.register(this);
@@ -384,6 +387,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     gameMainPanel.setLayout(new BorderLayout());
     this.getContentPane().setLayout(new BorderLayout());
     this.getContentPane().add(gameMainPanel, BorderLayout.CENTER);
+    Optional.ofNullable(underGame).ifPresent(bar -> getContentPane().add(bar, BorderLayout.SOUTH));
 
     final boolean usingDiceServer = (game.getRandomSource() instanceof PbemDiceRoller);
     bottomBar = new BottomBar(uiContext, data, usingDiceServer);
@@ -939,9 +943,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
           gameMainPanel.add(turnGuidePanel, BorderLayout.NORTH);
           gameMainPanel.add(gameCenterPanel, BorderLayout.CENTER);
           gameMainPanel.add(bottomBar, BorderLayout.SOUTH);
-          getContentPane().removeAll();
-          getContentPane().add(gameMainPanel, BorderLayout.CENTER);
-          validate();
+          showInWindow(gameMainPanel);
           requestWindowFocusOffEdt();
         });
     mapPanel.setRoute(null);
@@ -998,10 +1000,16 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
                   actionButtonsPanel
                       .getCurrent()
                       .ifPresent(actionPanel -> actionPanel.setActive(false));
-                  getContentPane().removeAll();
-                  getContentPane().add(historyComponent, BorderLayout.CENTER);
-                  validate();
+                  showInWindow(historyComponent);
                 }));
+  }
+
+  /** The game or its history in the window, with the bar under the game if there is one. */
+  private void showInWindow(final JComponent shown) {
+    getContentPane().removeAll();
+    getContentPane().add(shown, BorderLayout.CENTER);
+    Optional.ofNullable(underGame).ifPresent(bar -> getContentPane().add(bar, BorderLayout.SOUTH));
+    validate();
   }
 
   private void updatePanelsGameDataOffEdt(final GameData newGameData) {
@@ -1047,6 +1055,28 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
       final LocalPlayers players,
       @Nullable final Chat chat,
       final Runnable clientLeftGame) {
+    return create(game, players, chat, null, clientLeftGame);
+  }
+
+  /**
+   * A game without TripleA's chat, with a bar across the bottom of the window below map and side
+   * panel, in the game and in the history alike, eg the chat of a game played with the players of
+   * another client.
+   */
+  public static TripleAFrame create(
+      final IGame game,
+      final LocalPlayers players,
+      final JComponent underGame,
+      final Runnable clientLeftGame) {
+    return create(game, players, null, underGame, clientLeftGame);
+  }
+
+  private static TripleAFrame create(
+      final IGame game,
+      final LocalPlayers players,
+      @Nullable final Chat chat,
+      @Nullable final JComponent underGame,
+      final Runnable clientLeftGame) {
     Preconditions.checkState(
         !SwingUtilities.isEventDispatchThread(), "This method must not be called on the EDT");
 
@@ -1061,7 +1091,8 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
                     SwingAction.invokeAndWaitResult(
                         () -> {
                           final TripleAFrame newFrame =
-                              new TripleAFrame(game, players, uiContext, chat, clientLeftGame);
+                              new TripleAFrame(
+                                  game, players, uiContext, chat, underGame, clientLeftGame);
                           newFrame.setVisible(true);
                           newFrame.toFront();
                           return newFrame;

@@ -64,13 +64,13 @@ import org.triplea.swing.jpanel.GridBagConstraintsFill;
 
 /**
  * The main menu, laid out as strategy games greet their players: on the left the classic TripleA
- * logo and name over a list of large text entries without boxes, Multiplayer in the accent color
- * with how busy the lobby is below it, a tip and the version at the menu's foot; the rest of the
- * window is the stage of the map of the day, the panels of the forum and the updates lying on its
- * lower part ({@code MainScreen}). It never scrolls: what does not fit into the window is hidden
- * ({@link MainMenuFit}), the entries always stay. Multiplayer, Load game and How to play open in
- * place of the menu, below a {@link BackBar} back to the main menu (also Escape). While this panel
- * is shown, the main screen hides its game selection and its footer.
+ * logo and name over a list of large text entries without boxes, Multiplayer in the accent color, a
+ * tip and the version at the menu's foot; the rest of the window is the stage of the map of the
+ * day, the panels of the forum and the updates lying on its lower part ({@code MainScreen}). It
+ * never scrolls: what does not fit into the window is hidden ({@link MainMenuFit}), the entries
+ * always stay. Multiplayer, Load game and How to play open in place of the menu, below a {@link
+ * BackBar} back to the main menu (also Escape). While this panel is shown, the main screen hides
+ * its game selection and its footer.
  */
 public class MetaSetupPanel extends SetupPanel {
 
@@ -139,24 +139,18 @@ public class MetaSetupPanel extends SetupPanel {
             bundle,
             model::continueSavedGame,
             () -> GameFileSelector.selectSavedGame(this).ifPresent(model::continueSavedGame));
-    // Playing against other people is what TripleA is made for: the one entry in the accent color,
-    // with how busy the lobby is below it, so the numbers say what the click leads to
+    // Playing against other people is what TripleA is made for: the one entry in the accent color
     multiplayer =
         MenuEntry.newHighlighted(
             bundle.getText(MENU_PREFIX + "Multiplayer"),
-            bundle.getText(MENU_PREFIX + "Multiplayer.Desc"),
-            new LobbyStatusPanel(bundle, sources.lobbyStats()));
+            bundle.getText(MENU_PREFIX + "Multiplayer.Desc"));
     multiplayer.addActionListener(e -> showMenu(MULTIPLAYER));
     tutorials = new TutorialsPanel(bundle, newHelpLinks(bundle));
     forumGames = new ForumGamesPanel(model, ForumGamesPanel.FORUMS, ForumBrowserLogin::signIn);
 
     menus.add(newMainScreen(bundle, sources), MAIN);
     menus.add(
-        newPage(
-            bundle,
-            MENU_PREFIX + "Multiplayer",
-            newMultiplayerMenu(bundle, sources),
-            SUB_MENU_WIDTH),
+        newPage(bundle, MENU_PREFIX + "Multiplayer", newMultiplayerMenu(bundle), SUB_MENU_WIDTH),
         MULTIPLAYER);
     menus.add(newPage(bundle, MENU_PREFIX + "LoadGame", savedGames, 0), LOAD_GAME);
     menus.add(newPage(bundle, KEY_PREFIX + "UserGuideHelp.Lbl", tutorials, 0), HELP);
@@ -394,17 +388,12 @@ public class MetaSetupPanel extends SetupPanel {
 
   /**
    * The ways to play with others as entries like those of the main menu, each with a line on what
-   * it is good for, in two groups: online (the lobby, with how busy it is, cross-platform play,
-   * hosting and joining a game) and by message (by forum and by email).
+   * it is good for, in two groups: online (the lobby, cross-platform play, hosting and joining a
+   * game) and by message (by forum and by email).
    */
-  private JComponent newMultiplayerMenu(
-      final I18nResourceBundle bundle, final MainMenuSources sources) {
+  private JComponent newMultiplayerMenu(final I18nResourceBundle bundle) {
     final List<MenuEntry> entries =
-        newMultiplayerEntries(
-            bundle,
-            model,
-            () -> showMenu(FORUM_GAMES),
-            new LobbyStatusPanel(bundle, sources.lobbyStats()));
+        newMultiplayerEntries(bundle, model, () -> showMenu(FORUM_GAMES));
     final List<JComponent> rows = new ArrayList<>(entries);
     // the headings before the lobby and before the forum
     rows.add(0, newGroupHeading(bundle.getText(MENU_PREFIX + "Multiplayer.Online"), 0));
@@ -429,21 +418,19 @@ public class MetaSetupPanel extends SetupPanel {
   }
 
   /**
-   * The ways to play with others: the lobby, highlighted and with the line of how busy it is,
-   * cross-platform play with the players of TripleA Mobile, hosting and joining a game, by forum
-   * and by email; play by forum opens the player's forum games ({@link ForumGamesPanel}).
+   * The ways to play with others: the lobby, highlighted, cross-platform play with the players of
+   * TripleA Mobile, hosting and joining a game, by forum and by email; play by forum opens the
+   * player's forum games ({@link ForumGamesPanel}).
    */
   @VisibleForTesting
   static List<MenuEntry> newMultiplayerEntries(
       final I18nResourceBundle bundle,
       final HeadedServerSetupModel model,
-      final Runnable showForumGames,
-      final JComponent lobbyStatus) {
+      final Runnable showForumGames) {
     final MenuEntry lobby =
         MenuEntry.newHighlighted(
             bundle.getText(KEY_PREFIX + "PlayOnline.Lbl"),
-            bundle.getText(KEY_PREFIX + "PlayOnline.Desc"),
-            lobbyStatus);
+            bundle.getText(KEY_PREFIX + "PlayOnline.Desc"));
     lobby.addActionListener(e -> model.login());
     final MenuEntry crossplay = newWayToPlay(bundle, "Crossplay");
     crossplay.addActionListener(e -> model.showCrossplay());

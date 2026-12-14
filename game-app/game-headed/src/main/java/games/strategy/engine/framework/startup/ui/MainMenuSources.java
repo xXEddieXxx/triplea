@@ -21,27 +21,15 @@ import org.triplea.http.client.maps.listing.MapsClient;
 /**
  * Where the main menu reads what it shows besides its entries: the installed maps and those to
  * download, the newest topics of the forum, the newest TripleA versions, whether this one is the
- * latest and the numbers of the lobby. Each is called off the EDT.
- *
- * @param lobbyStats players online and open games; the lobby server does not tell them without a
- *     login yet, so the live sources give {@link LobbyStats#EXAMPLE}
+ * latest. Each is called off the EDT. How busy the lobby is, is not among them: the lobby server
+ * does not tell it without a login.
  */
 record MainMenuSources(
     Supplier<InstalledMapsListing> installedMaps,
     Supplier<List<MapDownloadItem>> mapsToDownload,
     Supplier<List<ForumTopic>> forumTopics,
     Supplier<List<Update>> gameReleases,
-    Supplier<Optional<LatestVersionResponse>> latestVersion,
-    Supplier<Optional<LobbyStats>> lobbyStats) {
-
-  /** How busy the lobby is. */
-  record LobbyStats(int playersOnline, int openGames) {
-    /**
-     * Example numbers that hold the place of the lobby's numbers in the main menu until the lobby
-     * server tells them without a login; the live sources show these, not real ones.
-     */
-    static final LobbyStats EXAMPLE = new LobbyStats(23, 4);
-  }
+    Supplier<Optional<LatestVersionResponse>> latestVersion) {
 
   /** The maps folder, the lobby server, the forum and GitHub. */
   static MainMenuSources live() {
@@ -53,8 +41,8 @@ record MainMenuSources(
         UpdatesFeed::fetchReleases,
         () ->
             LatestVersionClient.fetchLatestVersion(
-                ClientSetting.lobbyUri.getValueOrThrow(), ProductVersionReader.getCurrentVersion()),
-        () -> Optional.of(LobbyStats.EXAMPLE));
+                ClientSetting.lobbyUri.getValueOrThrow(),
+                ProductVersionReader.getCurrentVersion()));
   }
 
   @Slf4j

@@ -180,6 +180,24 @@ final class CrossplayChatTest {
     assertThat(shownText()).as("only the lobby is open").doesNotContain("elsewhere");
   }
 
+  @DisplayName("A disposed chat no longer listens to the socket")
+  @Test
+  void disposedChat() throws Exception {
+    givenHistory("/chat/lobby");
+    whenOpened("lobby");
+    awaitShown("No messages yet");
+
+    SwingUtilities.invokeAndWait(chat::dispose);
+    // only to look: a chat that still listened would now show what comes
+    whenOpened("lobby");
+    awaitShown("No messages yet");
+    whenReceived(live(message(5, "lobby", "bob", "after the board closed")));
+
+    assertThat(shownText())
+        .as("the socket no longer reaches it, eg the chat of a closed board")
+        .doesNotContain("after the board closed");
+  }
+
   @DisplayName("A message the moderators deleted goes from the chat")
   @Test
   void deletedMessage() throws Exception {

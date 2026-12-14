@@ -54,7 +54,7 @@ public final class CrossplayPanel extends SetupPanel {
   private static final int REFRESH_SOON_MILLIS = 1500;
 
   /**
-   * Under the lists while nothing else is to say. The server counts a player with an open socket as
+   * Above the lists while nothing else is to say. The server counts a player with an open socket as
    * online: it sends the phone no notification and gives less time for decisions out of turn.
    */
   private static final String ONLINE_NOTE =
@@ -83,7 +83,7 @@ public final class CrossplayPanel extends SetupPanel {
   private transient @Nullable CrossplaySession session;
   private transient @Nullable CrossplaySocket socket;
   private @Nullable CrossplayBrowser browser;
-  // under the lists while nothing is being read and nothing failed
+  // above the lists while nothing is being read and nothing failed
   private String idleMessage = ONLINE_NOTE;
   private boolean loading;
   // something changed while the lists were being read: they are read once more
@@ -129,8 +129,9 @@ public final class CrossplayPanel extends SetupPanel {
     loadMessage.setForeground(LookAndFeel.getSecondaryTextColor());
     loadMessage.setHorizontalAlignment(JLabel.CENTER);
     LookAndFeel.setSmallStyle(loadMessage);
-    online.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
-    online.add(loadMessage, BorderLayout.SOUTH);
+    // above the lists: the bottom of the window is the chat's
+    loadMessage.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+    online.add(loadMessage, BorderLayout.NORTH);
     content.add(signIn, SIGN_IN);
     content.add(online, ONLINE);
     content.add(new JLabel("Signing in…", JLabel.CENTER), RESUMING);

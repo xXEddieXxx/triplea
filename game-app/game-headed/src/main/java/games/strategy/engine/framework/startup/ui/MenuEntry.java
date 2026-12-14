@@ -17,7 +17,6 @@ import java.awt.event.MouseEvent;
 import java.io.Serial;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.UIManager;
@@ -107,21 +106,6 @@ final class MenuEntry extends JButton {
   /** The entry to advertise, eg "Multiplayer": in the accent color all the time. */
   static MenuEntry newHighlighted(final String title, final String description) {
     return new MenuEntry(title, description, titleSize(10), true);
-  }
-
-  /**
-   * The entry to advertise with a live line below its description, eg how busy the lobby is below
-   * Multiplayer: what the click leads to, on the same click.
-   */
-  static MenuEntry newHighlighted(
-      final String title, final String description, final JComponent status) {
-    final MenuEntry entry = newHighlighted(title, description);
-    final JPanel line = new JPanel(new BorderLayout());
-    line.setOpaque(false);
-    line.setBorder(BorderFactory.createEmptyBorder(MenuSpacing.XS, 0, 0, 0));
-    line.add(status, BorderLayout.WEST);
-    entry.texts.add(line, BorderLayout.SOUTH);
-    return entry;
   }
 
   /**

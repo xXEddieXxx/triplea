@@ -356,6 +356,20 @@ final class CrossplayGamePanelTest {
         .doesNotContain("Open the board");
   }
 
+  @DisplayName("An offer's answers stand under the offer, apart from Play")
+  @Test
+  void offerAnswersApartFromPlay() throws Exception {
+    givenPanelOf(
+        "bob",
+        lobbyGame().status("running").endOffer(new EndOffer(true, "alice", List.of(), 0)).build());
+
+    assertThat(buttonTexts()).as("each once").containsOnlyOnce("Play", "Accept", "Decline");
+    assertThat(button("Accept").getParent())
+        .as("Accept beside Play could read as accepting to play")
+        .isSameAs(button("Decline").getParent())
+        .isNotSameAs(button("Play").getParent());
+  }
+
   @DisplayName("Open the board fetches a finished game's latest save and opens it to look at")
   @Test
   void openBoard() throws Exception {

@@ -29,9 +29,12 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
+import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
@@ -216,6 +219,26 @@ final class CrossplayBrowserTest {
     assertThat(memory.archive("alice")).as("no longer archived").isEmpty();
   }
 
+  @DisplayName("A running game of the player has Play on its card, one without a seat of hers none")
+  @Test
+  void playOnTheCard() throws Exception {
+    final Game running = game(List.of(ALICE), new Turn("Russians", "alice", false));
+    final Seat bob = Seat.builder().nation("Germans").kind("HUMAN").username("bob").build();
+    whenShown(
+        new Lists(
+            List.of(running, running.toBuilder().id("g2").seats(List.of(bob)).build()),
+            List.of(),
+            List.of(),
+            NOBODY,
+            List.of()));
+
+    assertThat(
+            onEventThread(
+                () -> componentsOf(browser, JButton.class).map(JButton::getText).toList()))
+        .as("straight onto the board, without the game's page; only where alice has a nation")
+        .containsOnlyOnce("Play");
+  }
+
   private boolean tabsShown() {
     // the tabs and the lobby's chat are one page
     return browser.getTabs().getParent().isVisible();
@@ -225,8 +248,15 @@ final class CrossplayBrowserTest {
     SwingUtilities.invokeAndWait(() -> browser.show(lists));
   }
 
-  private List<String> labelTexts() {
-    return componentsOf(browser, JLabel.class).map(JLabel::getText).toList();
+  private List<String> labelTexts() throws Exception {
+    return onEventThread(() -> componentsOf(browser, JLabel.class).map(JLabel::getText).toList());
+  }
+
+  /** The lists are built again when the map pictures come: read them where they are built. */
+  private static <T> T onEventThread(final Supplier<T> read) throws Exception {
+    final AtomicReference<T> result = new AtomicReference<>();
+    SwingUtilities.invokeAndWait(() -> result.set(read.get()));
+    return result.get();
   }
 
   private static Game game(final List<Seat> seats, @Nullable final Turn turn) {

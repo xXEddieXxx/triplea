@@ -84,6 +84,10 @@ final class CrossplayGamePanel extends JPanel {
   private static final int FLAG_SIZE = 36;
   private static final int HOLDER_AVATAR_SIZE = 20;
 
+  /** What answers an open offer to end the game; shown under the offer. */
+  private static final Set<GameAction> OFFER_ANSWERS =
+      Set.of(GameAction.TAKE_BACK_OFFER, GameAction.ACCEPT_OFFER, GameAction.DECLINE_OFFER);
+
   /** What a player can do with a nation of a game that has not started. */
   enum SeatAction {
     TAKE,
@@ -159,12 +163,16 @@ final class CrossplayGamePanel extends JPanel {
     this.play = play;
     problem.setForeground(CrossplayUi.lost());
     problem.setVisible(false);
-    final JPanel bottom = new JPanel(new BorderLayout(0, 6));
-    bottom.setBorder(BorderFactory.createEmptyBorder(6, 0, 12, 0));
-    bottom.add(actions, BorderLayout.CENTER);
-    bottom.add(chat, BorderLayout.SOUTH);
+    // a column keeps itself in the middle
+    final JPanel actionsRoom = new JPanel(new BorderLayout());
+    actionsRoom.setBorder(BorderFactory.createEmptyBorder(6, 0, 8, 0));
+    actionsRoom.add(actions);
+    final JPanel bottom = new JPanel(new BorderLayout());
+    bottom.add(actionsRoom, BorderLayout.CENTER);
+    // the chat across the window's bottom, as on the lists
+    bottom.add(CrossplayUi.newBottomBar(chat), BorderLayout.SOUTH);
     add(bodyScroll, BorderLayout.CENTER);
-    add(CrossplayUi.centered(bottom), BorderLayout.SOUTH);
+    add(bottom, BorderLayout.SOUTH);
   }
 
   /**
@@ -234,22 +242,6 @@ final class CrossplayGamePanel extends JPanel {
       final JTextArea error = newNote(shown.error());
       error.setForeground(CrossplayUi.lost());
       body.addRow(error);
-    }
-    if (RUNNING.equals(shown.status()) && CrossplayCards.hasSeat(shown, player)) {
-      final JButton board = new JButton("Play");
-      LookAndFeel.setPrimaryButtonStyle(board);
-      board.setToolTipText("The game on TripleA's map: your turns here, the others' as they come");
-      board.addActionListener(e -> play.accept(shown));
-      body.addGap(8);
-      body.addRow(newLine(board));
-    } else if (!LOBBY.equals(shown.status()) && CrossplayCards.hasSeat(shown, player)) {
-      final JButton board = new JButton("Open the board");
-      LookAndFeel.setPrimaryButtonStyle(board);
-      board.setToolTipText("How the game ended, on TripleA's map");
-      board.addActionListener(e -> openBoard(shown));
-      requestButtons.add(board);
-      body.addGap(8);
-      body.addRow(newLine(board));
     }
     body.addGap(8);
     body.addRow(newSettingsRow(shown));
@@ -625,13 +617,23 @@ final class CrossplayGamePanel extends JPanel {
    */
   private void showActions(final Game shown, final String player) {
     actions.removeAll();
+    final Set<GameAction> possible = gameActions(shown, player);
     final EndOffer offer = shown.endOffer();
     if (RUNNING.equals(shown.status()) && offer != null) {
       actions.addRow(newNote(offerText(offer, player)));
+      // the answer right under the offer, apart from Play
+      final JPanel answers = new JPanel(new GridLayout(1, 0, 8, 0));
+      answers.setBorder(BorderFactory.createEmptyBorder(6, 0, 4, 0));
+      possible.stream()
+          .filter(OFFER_ANSWERS::contains)
+          .forEach(action -> answers.add(newGameButton(shown, action)));
+      if (answers.getComponentCount() > 0) {
+        actions.addRow(answers);
+      }
     }
     actions.addRow(problem);
-    final Set<GameAction> possible = gameActions(shown, player);
-    if (possible.isEmpty()) {
+    final Optional<JButton> board = newBoardButton(shown, player);
+    if (possible.isEmpty() && board.isEmpty()) {
       actions.revalidate();
       return;
     }
@@ -639,8 +641,11 @@ final class CrossplayGamePanel extends JPanel {
     row.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
     final JPanel left = newLine();
     final JPanel main = new JPanel(new GridLayout(1, 0, 8, 0));
+    // the way onto the board first, as wide as the other main buttons
+    board.ifPresent(main::add);
     final JPopupMenu more = new JPopupMenu();
-    for (final GameAction action : possible) {
+    for (final GameAction action :
+        possible.stream().filter(each -> !OFFER_ANSWERS.contains(each)).toList()) {
       switch (action) {
         case READY, NOT_READY -> main.add(newGameButton(shown, action));
         case DELETE -> left.add(newGameButton(shown, action));
@@ -674,6 +679,29 @@ final class CrossplayGamePanel extends JPanel {
     row.add(main, BorderLayout.CENTER);
     actions.addRow(row);
     actions.revalidate();
+  }
+
+  /**
+   * For a player with a seat: Play on a running game, Open the board on a finished one; none while
+   * the players gather.
+   */
+  private Optional<JButton> newBoardButton(final Game shown, final String player) {
+    if (LOBBY.equals(shown.status()) || !CrossplayCards.hasSeat(shown, player)) {
+      return Optional.empty();
+    }
+    if (RUNNING.equals(shown.status())) {
+      final JButton board = new JButton("Play");
+      LookAndFeel.setPrimaryButtonStyle(board);
+      board.setToolTipText("The game on TripleA's map: your turns here, the others' as they come");
+      board.addActionListener(e -> play.accept(shown));
+      return Optional.of(board);
+    }
+    final JButton board = new JButton("Open the board");
+    LookAndFeel.setPrimaryButtonStyle(board);
+    board.setToolTipText("How the game ended, on TripleA's map");
+    board.addActionListener(e -> openBoard(shown));
+    requestButtons.add(board);
+    return Optional.of(board);
   }
 
   /** An open offer to end the game: who offers what, what it does and who said yes so far. */

@@ -1,7 +1,6 @@
 package games.strategy.engine.framework.map.download;
 
 import games.strategy.engine.framework.lookandfeel.LookAndFeel;
-import games.strategy.engine.framework.map.download.MapRating.Review;
 import games.strategy.engine.framework.map.download.MapRow.Actions;
 import games.strategy.engine.framework.map.download.MapTagFilter.Tag;
 import java.awt.BorderLayout;
@@ -13,10 +12,8 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.io.Serial;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
@@ -27,7 +24,6 @@ import javax.swing.JEditorPane;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.UIManager;
 import org.triplea.http.client.lobby.maps.listing.MapDownloadItem;
@@ -40,10 +36,8 @@ import org.triplea.swing.jpanel.GridBagConstraintsBuilder;
 
 /**
  * The column right of a map list with the selected map: a large preview that slides up out of the
- * way by a click on its lower border, its name, creator and buttons; below them two tabs, each
- * scrolling on its own: About with its versions, size, downloads, status and tags and its full
- * description, and Ratings &amp; reviews ({@link MapRating}, a mockup), which so has the column's
- * height for the player's own review and those of others.
+ * way by a click on its lower border, its name, creator and buttons; below them, scrolling on its
+ * own, its status, versions, size and tags and its full description.
  */
 final class MapDetails extends JPanel {
   @Serial private static final long serialVersionUID = 6127433920184626413L;
@@ -63,16 +57,10 @@ final class MapDetails extends JPanel {
   /** The preview, name and buttons, which stay at the top. */
   private final JPanel top = new JPanel();
 
-  // the About tab: the facts, rebuilt with each status, above the description of the map
+  // the facts, rebuilt with each status, above the description of the map
   private final JPanel facts = new JPanel(new BorderLayout());
   private final JPanel description = new JPanel(new BorderLayout());
   private final JScrollPane aboutScroll;
-
-  // the Ratings & reviews tab; the ratings scroll themselves and keep their form in view below
-  private final JPanel reviews = new JPanel(new BorderLayout());
-
-  /** The ratings the player saved while the window is open, by map name; nothing is sent. */
-  private final transient Map<String, Review> ratings = new HashMap<>();
 
   private transient @Nullable ManagedMap shownMap;
   private @Nullable MapPreviewBox preview;
@@ -93,17 +81,11 @@ final class MapDetails extends JPanel {
     about.setOpaque(false);
     facts.setOpaque(false);
     description.setOpaque(false);
-    reviews.setOpaque(false);
     addLeftAligned(about, facts);
     about.add(Box.createVerticalStrut(16));
     addLeftAligned(about, description);
-    aboutScroll = newTabScroll(about);
-    reviews.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
-    final JTabbedPane tabs = new JTabbedPane();
-    tabs.addTab("About", aboutScroll);
-    tabs.addTab("Ratings & reviews", reviews);
-    // added once, so a refresh never takes the name or comment being typed out of the window
-    add(tabs, BorderLayout.CENTER);
+    aboutScroll = newAboutScroll(about);
+    add(aboutScroll, BorderLayout.CENTER);
     // the preview fills the width of the details
     addComponentListener(
         new ComponentAdapter() {
@@ -115,14 +97,13 @@ final class MapDetails extends JPanel {
   }
 
   /**
-   * A tab's content scrolling on its own; it keeps its height at the top of a taller tab instead of
-   * stretching its fields.
+   * The facts and description scrolling on their own; they keep their height at the top of a taller
+   * column instead of stretching.
    */
-  private static JScrollPane newTabScroll(final JComponent content) {
+  private static JScrollPane newAboutScroll(final JComponent content) {
     final JPanel view = new ScrollableJPanel();
     view.setLayout(new BorderLayout());
     view.setOpaque(false);
-    view.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
     view.add(content, BorderLayout.NORTH);
     final JScrollPane scroll = SwingComponents.newJScrollPane(view);
     scroll.setOpaque(false);
@@ -140,7 +121,7 @@ final class MapDetails extends JPanel {
 
   /**
    * Shows the map, eg the one selected in the list, or its new status after a change; the same map
-   * shown again keeps the scroll position and the stars and comment not saved yet.
+   * shown again keeps the scroll position.
    */
   void show(final ManagedMap map) {
     final MapDownloadItem download = map.getMapDownloadItem();
@@ -183,7 +164,7 @@ final class MapDetails extends JPanel {
     repaint();
   }
 
-  /** The description, if the map has one, and the ratings, both scrolled to the top. */
+  /** The description, if the map has one, scrolled to the top. */
   private void showBody(final ManagedMap map) {
     description.removeAll();
     final String html = map.getMapDownloadItem().getDescription();
@@ -193,11 +174,6 @@ final class MapDetails extends JPanel {
                 .foregroundColor(LookAndFeel.getSecondaryTextColor())
                 .build()
             : newDescription(html),
-        BorderLayout.CENTER);
-    final String mapName = map.getMapName();
-    reviews.removeAll();
-    reviews.add(
-        new MapRating(mapName, ratings.get(mapName), newRating -> ratings.put(mapName, newRating)),
         BorderLayout.CENTER);
     aboutScroll.getVerticalScrollBar().setValue(0);
   }
@@ -237,8 +213,8 @@ final class MapDetails extends JPanel {
 
   /**
    * The facts about the map, the status first, eg "Status: Update available", "Installed version: 3
-   * Mar 2024", "Newest version: 9 Jun 2025", "Size: 38 MB", "Downloads: 12,431" (an example) and
-   * the tags, eg "Category: WW2"; facts the map lacks are left out.
+   * Mar 2024", "Newest version: 9 Jun 2025", "Size: 38 MB" and the tags, eg "Category: WW2"; facts
+   * the map lacks are left out.
    */
   static List<Fact> facts(final ManagedMap map) {
     final List<Fact> facts = new ArrayList<>();
@@ -250,7 +226,6 @@ final class MapDetails extends JPanel {
     MapRow.newestDate(map.getMapDownloadItem())
         .ifPresent(date -> facts.add(new Fact("Newest version", date)));
     MapRow.sizeText(map.getMapDownloadItem()).ifPresent(size -> facts.add(new Fact("Size", size)));
-    facts.add(new Fact("Downloads", MapRating.downloadsText(map.getMapName())));
     // several values of a tag share its line, eg "Category: WW2, Pacific"
     Tag.of(map.getMapDownloadItem()).stream()
         .collect(
